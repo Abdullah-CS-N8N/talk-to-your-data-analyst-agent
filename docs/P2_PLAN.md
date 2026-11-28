@@ -1,6 +1,6 @@
 # NEXORA – P2 Work Plan (Dashboard & Proxy)
 
-Owner: Abdalla (P2). Branch: `feat/abdalla-p2-dashboard-proxy`.
+Owner: Abdalla (P2). Branch: `feature/abdalla-frontend`.
 Source of truth: NEXORA contracts v1.4.2 (Appendix F > D > rest) and the P2 Requirements v2.
 Scope: static HTML/JS frontend + thin FastAPI proxy. Chat is the only dynamic page.
 
