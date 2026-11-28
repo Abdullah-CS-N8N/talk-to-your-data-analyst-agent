@@ -14,7 +14,7 @@ function fmtDate(s) {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-    timeZone: 'UTC'
+    timeZone: 'UTC',
   });
 }
 
@@ -43,7 +43,7 @@ function highlight(pre, sql) {
   });
 }
 
-const KPI_THEMES = ['kpi-green', 'kpi-purple', 'kpi-amber'];
+const KPI_THEMES = ['kpi-green', 'kpi-purple', 'kpi-amber', 'kpi-teal'];
 function kpiIconSvg() {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -68,7 +68,9 @@ function kpiNode(k, idx = 0) {
 }
 
 function tableNode(t) {
-  const w = el('div', 'scroll'), tb = el('table'), hr = el('tr');
+  const w = el('div', 'scroll');
+  const tb = el('table', 'table');
+  const hr = el('tr');
   t.columns.forEach(c => hr.append(el('th', c.type === 'number' ? 'num' : '', c.label)));
   tb.append(el('thead')).firstChild.append(hr);
   const body = el('tbody');
@@ -82,6 +84,17 @@ function tableNode(t) {
   return w;
 }
 
+function tableToCsv(t) {
+  const esc = v => {
+    let s = v == null ? '' : String(v);
+    if (/^[=+\-@]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const header = t.columns.map(c => esc(c.label)).join(',');
+  const rows = t.rows.map(r => t.columns.map(c => esc(r[c.key])).join(','));
+  return [header, ...rows].join('\n');
+}
+
 const valueLabels = {
   id: 'vl',
   afterDatasetsDraw(c) {
@@ -89,50 +102,28 @@ const valueLabels = {
     const x = c.ctx;
     x.save();
     x.font = '12px Inter,sans-serif';
-    x.fillStyle = '#2B473C';
+    x.fillStyle = '#556D63';
     x.textBaseline = 'middle';
     c.getDatasetMeta(0).data.forEach((b, i) => x.fillText(compact(c.data.datasets[0].data[i]), b.x + 6, b.y));
     x.restore();
-  }
+  },
 };
 
 function drawChart(canvas, r) {
   if (!window.Chart) return;
-  const { type, x_key, y_key } = r.chart, rows = r.table.rows, pie = type === 'pie', h = type === 'bar';
-  new Chart(canvas, {
-    type: pie ? 'doughnut' : type,
-    plugins: [valueLabels],
-    data: {
-      labels: rows.map(x => String(x[x_key])),
-      datasets: [{
-        data: rows.map(x => Number(x[y_key])),
-        borderRadius: 6,
-        tension: 0.3,
-        borderColor: '#16A877',
-        backgroundColor: pie ? ['#0B7A57', '#16A877', '#34D399', '#86EFAC', '#BBF7D0'] : '#19A974'
-      }]
-    },
-    options: {
-      indexAxis: h ? 'y' : 'x',
-      responsive: true,
-      maintainAspectRatio: false,
-      layout: { padding: { right: h ? 44 : 0 } },
-      plugins: {
-        legend: { display: pie },
-        tooltip: {
-          callbacks: {
-            label: c => ' ' + full(c.parsed.y != null && !h ? c.parsed.y : (c.parsed.x != null && h ? c.parsed.x : c.parsed))
-          }
-        }
-      },
-      scales: pie ? {} : h
-        ? { x: { beginAtZero: true, ticks: { callback: v => compact(v) }, grid: { color: '#EEF3F0' } }, y: { grid: { display: false } } }
-        : { y: { beginAtZero: true, ticks: { callback: v => compact(v) } }, x: { grid: { display: false } } }
-    }
-  });
+  const { type, x_key, y_key } = r.chart;
+  const rows = r.table.rows;
+  const labels = rows.map(x => String(x[x_key]));
+  const values = rows.map(x => Number(x[y_key]));
+
+  if (window.NexoraCharts) {
+    if (type === 'pie') return window.NexoraCharts.createDoughnutChart(canvas, labels, values, full);
+    if (type === 'bar') return window.NexoraCharts.createHorizontalBarChart(canvas, labels, values, [valueLabels], compact, full);
+    return window.NexoraCharts.createLineChart(canvas, labels, values, y_key);
+  }
 }
 
-function renderResponse(r) {
+function renderResponse(r, onRetry) {
   const row = el('div', 'row');
   row.append(el('div', 'av', 'N'));
   const card = el('div', 'card');
@@ -140,12 +131,18 @@ function renderResponse(r) {
 
   if (r.status !== 'completed') {
     card.classList.add(r.status);
-    const m = el('div', 'stmsg');
-    m.append(el('b', '', r.status === 'blocked' ? 'Blocked' : 'Failed'));
+    const strip = el('div', 'card-strip ' + r.status);
+    strip.append(el('span', '', r.status === 'blocked' ? 'Blocked Request' : 'Request Failed'));
+    if (r.status === 'failed' && typeof onRetry === 'function') {
+      const retryBtn = el('button', 'btn btn-sm', 'Retry');
+      retryBtn.type = 'button';
+      retryBtn.onclick = onRetry;
+      strip.append(retryBtn);
+    }
+    card.append(strip);
     const p = el('p', '', r.answer || (r.error && r.error.message) || 'Something went wrong. Please try again.');
     p.dir = 'auto';
-    m.append(p);
-    card.append(m);
+    card.append(p);
     return row;
   }
 
@@ -159,41 +156,76 @@ function renderResponse(r) {
     card.append(k);
   }
 
+  let chartCanvas = null;
   if (r.table && r.table.rows && r.table.rows.length) {
-    const pair = el('div', 'pair' + (r.chart ? '' : ' one')), p1 = el('div', 'panel');
-    p1.append(el('h4', '', r.chart ? 'Data' : 'Results'), tableNode(r.table));
-    pair.append(p1);
-    if (r.chart) {
-      const p2 = el('div', 'panel'), box = el('div', 'chartbox'), cv = el('canvas');
-      box.style.height = Math.max(180, 56 + r.table.rows.length * 36) + 'px';
-      box.append(cv);
-      p2.append(el('h4', '', r.chart.title || 'Chart'), box);
-      pair.append(p2);
-      card.append(pair);
-      drawChart(cv, r);
+    const hasChart = Boolean(r.chart);
+    let activeTab = hasChart ? 'chart' : 'table';
+
+    if (hasChart) {
+      const seg = el('div', 'seg');
+      const btnChart = el('button', 'on', 'Chart');
+      const btnTable = el('button', '', 'Table');
+      btnChart.type = 'button';
+      btnTable.type = 'button';
+      seg.append(btnChart, btnTable);
+      card.append(seg);
+
+      const chartWrap = el('div', 'chartbox');
+      chartWrap.style.height = Math.max(200, 56 + r.table.rows.length * 38) + 'px';
+      chartCanvas = el('canvas');
+      chartWrap.append(chartCanvas);
+      const tableWrap = tableNode(r.table);
+      tableWrap.style.display = 'none';
+
+      btnChart.onclick = () => {
+        activeTab = 'chart';
+        btnChart.classList.add('on');
+        btnTable.classList.remove('on');
+        chartWrap.style.display = 'block';
+        tableWrap.style.display = 'none';
+      };
+      btnTable.onclick = () => {
+        activeTab = 'table';
+        btnTable.classList.add('on');
+        btnChart.classList.remove('on');
+        tableWrap.style.display = 'block';
+        chartWrap.style.display = 'none';
+      };
+
+      card.append(chartWrap, tableWrap);
+      drawChart(chartCanvas, r);
     } else {
-      card.append(pair);
+      card.append(tableNode(r.table));
     }
   }
 
   if (r.intent === 'definition') {
-    if (r.grounded) card.append(el('span', 'badge', 'Grounded'));
+    if (r.grounded) card.append(el('span', 'pill-solid', 'Grounded'));
     if (r.citations && r.citations.length) {
-      const c = el('div', 'chips');
-      r.citations.forEach(x => c.append(el('span', 'chip cite', x.filename + ' · page ' + x.page)));
-      card.append(c);
+      const meta = el('div', 'meta-row');
+      r.citations.forEach((x, i) => {
+        if (i > 0) meta.append(el('span', 'meta-sep'));
+        meta.append(el('span', 'meta-item', x.filename + ' · p.' + x.page));
+      });
+      card.append(meta);
     }
   }
 
   if (r.intent === 'data' && ((r.source && r.source.length) || r.data_period || r.sql)) {
-    const c = el('div', 'chips');
+    const meta = el('div', 'meta-row');
     if (r.source && r.source.length) {
       const src = Array.isArray(r.source) ? r.source.join(', ') : r.source;
-      c.append(el('span', 'chip', 'Source: ' + src));
+      meta.append(el('span', 'meta-item', 'Source: ' + src));
     }
-    if (r.data_period) c.append(el('span', 'chip', 'Period: ' + periodText(r.data_period)));
-    if (r.sql) c.append(el('span', 'chip ok', 'Verified read-only query'));
-    card.append(c);
+    if (r.data_period) {
+      if (meta.children.length) meta.append(el('span', 'meta-sep'));
+      meta.append(el('span', 'meta-item', 'Period: ' + periodText(r.data_period)));
+    }
+    if (r.sql) {
+      if (meta.children.length) meta.append(el('span', 'meta-sep'));
+      meta.append(el('span', 'pill-solid', 'Verified read-only'));
+    }
+    card.append(meta);
   }
 
   if (r.sql) {
@@ -206,12 +238,7 @@ function renderResponse(r) {
     cp.onclick = e => {
       e.preventDefault();
       e.stopPropagation();
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(r.sql).then(() => {
-          cp.textContent = 'Copied';
-          setTimeout(() => { cp.textContent = 'Copy'; }, 1500);
-        });
-      }
+      if (window.NexoraUI) window.NexoraUI.copyText(r.sql, 'Copied SQL');
     };
     s.append(cp);
     const pre = el('pre');
@@ -227,6 +254,32 @@ function renderResponse(r) {
   if (r.warnings) {
     r.warnings.forEach(w => card.append(el('div', 'warn', w)));
   }
+
+  const actions = el('div', 'actions-row');
+  const cpAns = el('button', 'btn btn-sm', 'Copy answer');
+  cpAns.type = 'button';
+  cpAns.onclick = () => window.NexoraUI && window.NexoraUI.copyText(r.answer || '', 'Copied answer');
+  actions.append(cpAns);
+
+  if (r.table && r.table.rows && r.table.rows.length) {
+    const cpCsv = el('button', 'btn btn-sm', 'Copy CSV');
+    cpCsv.type = 'button';
+    cpCsv.onclick = () => window.NexoraUI && window.NexoraUI.copyText(tableToCsv(r.table), 'Copied CSV');
+    actions.append(cpCsv);
+  }
+  if (chartCanvas) {
+    const dlPng = el('button', 'btn btn-sm', 'Download PNG');
+    dlPng.type = 'button';
+    dlPng.onclick = () => window.NexoraUI && window.NexoraUI.downloadBlob(chartCanvas.toDataURL('image/png'), 'nexora-chart.png');
+    actions.append(dlPng);
+  }
+  if (r.sql) {
+    const cpSql = el('button', 'btn btn-sm', 'Copy SQL');
+    cpSql.type = 'button';
+    cpSql.onclick = () => window.NexoraUI && window.NexoraUI.copyText(r.sql, 'Copied SQL');
+    actions.append(cpSql);
+  }
+  card.append(actions);
 
   return row;
 }

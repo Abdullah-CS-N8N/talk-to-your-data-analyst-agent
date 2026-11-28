@@ -7,53 +7,86 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
-<style>
-body{justify-content:center;align-items:center;padding:20px}
-.login-card{width:100%;max-width:400px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:0 4px 20px rgba(15,42,34,.07);display:flex;flex-direction:column;gap:18px}
-.login-head{display:flex;align-items:center;gap:12px}
-.login-head h1{margin:0;font-size:20px}
-.login-sub{margin:0;color:var(--mute);font-size:14px}
-.field{display:flex;flex-direction:column;gap:6px}
-.field label{font-size:13px;font-weight:600;color:var(--ink)}
-.field input{padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;color:var(--ink);background:#fff}
-.login-btn{padding:12px;border:0;border-radius:12px;background:linear-gradient(90deg,#0E8F63,#16A877);color:#fff;font:inherit;font-weight:600;cursor:pointer}
-.login-btn:disabled{opacity:.5;cursor:not-allowed}
-.login-err{display:none;padding:10px 12px;border-radius:10px;background:#FFF6F5;border:1px solid #FECDCA;color:#B42318;font-size:13.5px}
-.login-err.show{display:block}
-</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
 </head>
 <body>
-<form class="login-card" id="login-form">
-  <div class="login-head">
-    <div class="mark">N</div>
-    <div>
-      <h1>Nexora</h1>
-      <p class="login-sub">Sign in to your analyst workspace</p>
-    </div>
-  </div>
-  <div class="login-err" id="err" role="alert"></div>
-  <div class="field">
-    <label for="email">Email</label>
-    <input id="email" type="email" required autocomplete="email" placeholder="you@company.com">
-  </div>
-  <div class="field">
-    <label for="password">Password</label>
-    <input id="password" type="password" required autocomplete="current-password" placeholder="Enter your password">
-  </div>
-  <button class="login-btn" id="submit" type="submit">Sign In</button>
-</form>
+<div class="login-split">
+  <section class="login-brand">
+    <div class="brand" style="padding:0"><div class="mark">N</div>Nexora</div>
+    <h1>Talk to your data analyst</h1>
+    <p>Ask questions in English or Arabic and inspect the exact SQL, data period, and policy citations behind every answer.</p>
+    <ul class="login-caps">
+      <li>Verified read-only SQL queries with period transparency</li>
+      <li>Grounded policy answers with document page citations</li>
+      <li>Per-user session isolation and role-based access</li>
+    </ul>
+  </section>
+
+  <section class="login-form-wrap">
+    <form class="card login-card" id="login-form">
+      <div>
+        <h2 style="margin:0 0 4px;font-size:22px">Sign In</h2>
+        <p style="margin:0;color:var(--muted);font-size:14px">Enter your workspace credentials to continue.</p>
+      </div>
+      <div class="login-err" id="err" role="alert" aria-live="assertive"></div>
+      <div class="field">
+        <label for="email">Email</label>
+        <input class="input" id="email" type="email" required autocomplete="email" placeholder="you@company.com">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="pw-wrap">
+          <input class="input" id="password" type="password" required autocomplete="current-password" placeholder="Enter your password">
+          <button class="pw-toggle" id="pw-toggle" type="button" aria-label="Show password">Show</button>
+        </div>
+        <span class="caps-hint" id="caps-hint">Caps Lock is on</span>
+      </div>
+      <button class="btn btn-primary" id="submit" type="submit" style="padding:12px">Sign In</button>
+    </form>
+  </section>
+</div>
 
 <script src="js/config.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
 <script>
+NexoraUI.initThemeToggle(null);
+
 const form = document.getElementById('login-form');
 const errEl = document.getElementById('err');
 const submitBtn = document.getElementById('submit');
+const pwInput = document.getElementById('password');
+const pwToggle = document.getElementById('pw-toggle');
+const capsHint = document.getElementById('caps-hint');
+
+pwToggle.onclick = () => {
+  const show = pwInput.type === 'password';
+  pwInput.type = show ? 'text' : 'password';
+  pwToggle.textContent = show ? 'Hide' : 'Show';
+  pwToggle.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+};
+
+pwInput.addEventListener('keyup', e => {
+  capsHint.classList.toggle('show', e.getModifierState && e.getModifierState('CapsLock'));
+});
 
 function showError(msg) {
   errEl.textContent = msg;
   errEl.classList.add('show');
+}
+
+function setLoading(loading) {
+  submitBtn.disabled = loading;
+  submitBtn.textContent = '';
+  if (loading) {
+    const sp = document.createElement('span');
+    sp.className = 'spinner';
+    const txt = document.createElement('span');
+    txt.textContent = 'Signing in...';
+    submitBtn.append(sp, txt);
+  } else {
+    submitBtn.textContent = 'Sign In';
+  }
 }
 
 form.addEventListener('submit', async e => {
@@ -68,11 +101,11 @@ form.addEventListener('submit', async e => {
     showError('Supabase client is not configured.');
     return;
   }
-  submitBtn.disabled = true;
+  setLoading(true);
   const email = document.getElementById('email').value.trim();
-  const password = document.getElementById('password').value;
+  const password = pwInput.value;
   const { error } = await client.auth.signInWithPassword({ email, password });
-  submitBtn.disabled = false;
+  setLoading(false);
   if (error) {
     showError(error.message || 'Invalid email or password.');
     return;

@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
 </head>
 <body>
+<div class="ambient" aria-hidden="true"></div>
 <aside class="side">
   <div class="brand"><div class="mark">N</div>Nexora</div>
   <nav class="nav">
@@ -19,41 +20,107 @@
     <a href="monitoring.html"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
   </nav>
   <button class="newchat" id="newchat">+ New chat</button>
-  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span><button class="signout" id="signout" type="button">Sign out</button></div>
+  <div class="side-footer">
+    <div class="user">
+      <div class="ini" id="ini">A</div>
+      <span id="email"></span>
+    </div>
+    <div class="side-actions">
+      <button class="side-btn" id="theme-toggle" type="button" aria-label="Toggle dark theme">Dark</button>
+      <button class="side-btn" id="signout" type="button" aria-label="Sign out">Sign out</button>
+    </div>
+  </div>
 </aside>
 <div class="main">
-  <div class="feed" id="feed"><div class="col" id="col">
-    <div class="welcome card" id="welcome">
-      <h2>Ask about your sales data</h2>
-      <p>Every answer shows the SQL, source and period behind it.</p>
-      <div class="sug" id="sug"></div>
+  <div class="feed" id="feed">
+    <div class="col" id="col">
+      <div class="welcome card" id="welcome">
+        <h2 id="greeting">Welcome</h2>
+        <p>Ask about your sales data or policies. Every answer shows the SQL, source, and period behind it.</p>
+        <div class="sug-grid" id="sug"></div>
+      </div>
     </div>
-  </div></div>
-  <div class="bar">
+  </div>
+  <div class="composer-wrap">
+    <button class="scroll-latest" id="scroll-latest" type="button">Scroll to latest</button>
     <div class="inp">
-      <input id="q" maxlength="1000" autocomplete="off" placeholder="Ask about sales, revenue, agents, or documents..." aria-label="Question">
+      <textarea id="q" rows="1" maxlength="1000" placeholder="Ask about sales, revenue, agents, or documents... (Press / to focus)" aria-label="Question"></textarea>
       <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
     </div>
-    <div class="hint">NEXORA can make mistakes. Check the SQL and period shown with each answer.</div>
+    <div class="composer-meta">
+      <span>NEXORA can make mistakes. Check the SQL and period shown with each answer.</span>
+      <span class="char-count" id="char-count"></span>
+    </div>
   </div>
 </div>
 
 <script src="js/config.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/charts.js"></script>
 <script src="js/api.js"></script>
 <script src="js/render.js"></script>
 <script>
-const $ = id => document.getElementById(id), feed = $('feed'), col = $('col'), input = $('q'), sendBtn = $('send');
+const $ = id => document.getElementById(id);
+const feed = $('feed'), col = $('col'), input = $('q'), sendBtn = $('send'), scrollBtn = $('scroll-latest'), charCount = $('char-count');
 let sessionId = sessionStorage.getItem('nx_session') || newSession(), busy = false;
 function newSession() { const id = uuid(); sessionStorage.setItem('nx_session', id); return id; }
 
-requireAuth().then(ok => { if (ok) initUserSidebar(); });
+NexoraUI.initThemeToggle($('theme-toggle'));
+requireAuth().then(async ok => {
+  if (!ok) return;
+  await initUserSidebar();
+  if (!CONFIG.USE_MOCK) {
+    const email = await getUserEmail();
+    if (email) $('greeting').textContent = 'Welcome, ' + email.split('@')[0];
+  }
+});
 
-['What was the total sales revenue in Q2 2026?', 'Revenue by city last quarter', 'ما هو إجمالي الإيراد؟', 'What is the commission policy?']
-  .forEach(t => { const b = el('button', '', t); b.type = 'button'; b.onclick = () => ask(t); $('sug').append(b); });
+const SUGGESTIONS = [
+  { title: 'Total Q2 revenue', sub: 'Completed sales revenue in Q2 2026', q: 'What was the total sales revenue in Q2 2026?' },
+  { title: 'Revenue by city', sub: 'Breakdown across top cities', q: 'Revenue by city last quarter' },
+  { title: 'Arabic query', sub: 'ما هو إجمالي الإيراد؟', q: 'ما هو إجمالي الإيراد؟' },
+  { title: 'Commission policy', sub: 'Definition with page citations', q: 'What is the commission policy?' }
+];
+
+SUGGESTIONS.forEach(item => {
+  const b = el('button', 'sug-card');
+  b.type = 'button';
+  b.append(el('strong', '', item.title), el('span', '', item.sub));
+  b.onclick = () => ask(item.q);
+  $('sug').append(b);
+});
 
 const toEnd = () => { feed.scrollTop = feed.scrollHeight; };
+feed.addEventListener('scroll', () => {
+  const nearBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+  scrollBtn.classList.toggle('show', !nearBottom);
+});
+scrollBtn.onclick = toEnd;
+
+function autoGrow() {
+  input.style.height = 'auto';
+  input.style.height = Math.min(input.scrollHeight, 140) + 'px';
+  const len = input.value.length;
+  charCount.textContent = len >= 800 ? len + '/1000' : '';
+}
+input.addEventListener('input', autoGrow);
+
 function setBusy(v) { busy = v; input.disabled = v; sendBtn.disabled = v; }
+
+function makeSkeleton() {
+  const row = el('div', 'row');
+  row.append(el('div', 'av', 'N'));
+  const card = el('div', 'card skeleton');
+  const timer = el('span', 'elapsed', 'Analyzing... 0s');
+  card.append(timer, el('div', 'sk-line w80'), el('div', 'sk-line w55'));
+  row.append(card);
+  const start = Date.now();
+  const iv = setInterval(() => {
+    timer.textContent = 'Analyzing... ' + Math.floor((Date.now() - start) / 1000) + 's';
+  }, 1000);
+  return { node: row, stop: () => clearInterval(iv) };
+}
 
 async function ask(q) {
   q = q.trim();
@@ -64,11 +131,12 @@ async function ask(q) {
   const me = el('div', 'me', q);
   me.dir = 'auto';
   col.append(me);
-  const ty = el('div', 'typing');
-  ty.append(el('span'), el('span'), el('span'), el('em', '', 'Analyzing... this can take up to a minute'));
-  col.append(ty);
+  const sk = makeSkeleton();
+  col.append(sk.node);
   toEnd();
   input.value = '';
+  autoGrow();
+
   const r = await sendChat({
     request_id: uuid(),
     session_id: sessionId,
@@ -77,15 +145,30 @@ async function ask(q) {
     timezone: 'Africa/Cairo',
     channel: 'web'
   });
-  ty.remove();
-  if (r) col.append(renderResponse(r));
+  sk.stop();
+  sk.node.remove();
+  if (r) col.append(renderResponse(r, () => ask(q)));
   setBusy(false);
   input.focus();
   toEnd();
 }
 
 sendBtn.onclick = () => ask(input.value);
-input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) ask(input.value); });
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    ask(input.value);
+  } else if (e.key === 'Escape') {
+    input.value = '';
+    autoGrow();
+  }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement !== input && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    input.focus();
+  }
+});
 $('newchat').onclick = () => { if (busy) return; sessionId = newSession(); location.reload(); };
 </script>
 </body>
