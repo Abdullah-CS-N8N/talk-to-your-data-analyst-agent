@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
 </head>
 <body>
 <aside class="side">
@@ -18,7 +19,7 @@
     <a href="monitoring.html"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
   </nav>
   <button class="newchat" id="newchat">+ New chat</button>
-  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span></div>
+  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span><button class="signout" id="signout" type="button">Sign out</button></div>
 </aside>
 <div class="main">
   <div class="feed" id="feed"><div class="col" id="col">
@@ -38,6 +39,7 @@
 </div>
 
 <script src="js/config.js"></script>
+<script src="js/auth.js"></script>
 <script src="js/api.js"></script>
 <script src="js/render.js"></script>
 <script>
@@ -45,9 +47,7 @@ const $ = id => document.getElementById(id), feed = $('feed'), col = $('col'), i
 let sessionId = sessionStorage.getItem('nx_session') || newSession(), busy = false;
 function newSession() { const id = uuid(); sessionStorage.setItem('nx_session', id); return id; }
 
-const demoEmail = 'mock@nexora.local';
-$('email').textContent = demoEmail;
-$('ini').textContent = demoEmail[0].toUpperCase();
+requireAuth().then(ok => { if (ok) initUserSidebar(); });
 
 ['What was the total sales revenue in Q2 2026?', 'Revenue by city last quarter', 'ما هو إجمالي الإيراد؟', 'What is the commission policy?']
   .forEach(t => { const b = el('button', '', t); b.type = 'button'; b.onclick = () => ask(t); $('sug').append(b); });
