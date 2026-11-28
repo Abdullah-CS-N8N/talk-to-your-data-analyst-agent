@@ -47,7 +47,10 @@ async function initUserSidebar() {
   const iniEl = document.getElementById('ini');
   const outBtn = document.getElementById('signout');
   const email = await getUserEmail();
-  if (emailEl && email) emailEl.textContent = email;
+  if (emailEl && email) {
+    emailEl.textContent = email;
+    emailEl.setAttribute('title', email);
+  }
   if (iniEl && email) iniEl.textContent = email[0].toUpperCase();
   if (outBtn) outBtn.onclick = signOut;
 }
