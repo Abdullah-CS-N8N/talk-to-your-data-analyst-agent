@@ -62,7 +62,7 @@ def test_mock_chat_echoes_ids_and_valid_shape(monkeypatch):
     assert parsed.status == "completed"
 
 
-def test_non_mock_returns_503_placeholder(monkeypatch):
+def test_non_mock_calls_n8n_and_returns_502_on_failure(monkeypatch):
     client = _load_app(monkeypatch, mock_value="false")
     import main
 

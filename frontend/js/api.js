@@ -93,6 +93,16 @@ function mockBuild(p) {
   if (/fail|error|فشل/i.test(q)) {
     return failedResp(p, 'LLM_ERROR', 'Something went wrong while preparing the answer. Please try again.');
   }
+  if (/xss/i.test(q)) {
+    const payload = '<img src=x onerror=alert(1)>';
+    r.answer = 'XSS test: ' + payload;
+    r.table = {
+      columns: [{ key: 'note', label: 'Note', type: 'string' }],
+      rows: [{ note: payload }]
+    };
+    r.warnings = ['Warning: ' + payload];
+    return r;
+  }
   if (/commission|definition|define|عمولة/i.test(q)) {
     r.intent = 'definition';
     r.grounded = true;
