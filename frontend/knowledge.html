@@ -10,6 +10,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
 </head>
 <body>
+<div class="ambient" aria-hidden="true"></div>
 <aside class="side">
   <div class="brand"><div class="mark">N</div>Nexora</div>
   <nav class="nav">
@@ -17,66 +18,189 @@
     <a href="knowledge.html" class="on"><svg viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>Knowledge</a>
     <a href="monitoring.html"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
   </nav>
-  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span><button class="signout" id="signout" type="button">Sign out</button></div>
+  <div class="side-footer">
+    <div class="user">
+      <div class="ini" id="ini">A</div>
+      <span id="email"></span>
+    </div>
+    <div class="side-actions">
+      <button class="side-btn" id="theme-toggle" type="button" aria-label="Toggle dark theme">Dark</button>
+      <button class="side-btn" id="signout" type="button" aria-label="Sign out">Sign out</button>
+    </div>
+  </div>
 </aside>
 <div class="main">
   <div class="feed">
-    <div class="col">
-      <div class="card">
+    <div class="page-wrap">
+      <header class="page-header">
         <div>
-          <h2 style="margin:0 0 4px;font-size:20px">Indexed Knowledge Base</h2>
-          <p style="color:var(--mute);font-size:14px">Static snapshot of policy and reference documents indexed for definition queries.</p>
+          <h1>Indexed Knowledge Base</h1>
+          <p>Definition questions in Chat are answered only from these documents, with page citations.</p>
         </div>
-        <div class="scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>File Name</th>
-                <th>Visibility</th>
-                <th class="num">Chunks</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody id="doc-rows"></tbody>
-          </table>
+      </header>
+
+      <section class="kpis" id="kpi-grid"></section>
+
+      <section class="card">
+        <div class="toolbar">
+          <input class="input" id="doc-search" type="search" placeholder="Search documents..." aria-label="Search documents" style="min-width:220px">
+          <div class="filter-chips" id="vis-filters"></div>
+          <select class="select" id="doc-sort" aria-label="Sort documents">
+            <option value="name">Sort: Name</option>
+            <option value="chunks">Sort: Chunks</option>
+          </select>
         </div>
-      </div>
+        <div class="doc-grid" id="doc-grid"></div>
+      </section>
+
+      <p class="sample-footer">Sample data</p>
     </div>
   </div>
 </div>
 
 <script src="js/config.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
 <script>
 requireAuth().then(ok => { if (ok) initUserSidebar(); });
+NexoraUI.initThemeToggle(document.getElementById('theme-toggle'));
 
 // Static snapshot data (no backend endpoint in P2 scope; replace with P1 snapshot when confirmed).
 const STATIC_DOCUMENTS = [
-  { filename: 'commission_policy_2026.pdf', visibility: 'internal', chunks: 24, status: 'indexed' },
-  { filename: 'sales_kpi_definitions.pdf', visibility: 'internal', chunks: 18, status: 'indexed' },
-  { filename: 'regional_territories_guide.pdf', visibility: 'internal', chunks: 15, status: 'indexed' },
-  { filename: 'discount_approval_matrix.pdf', visibility: 'restricted', chunks: 11, status: 'indexed' },
-  { filename: 'onboarding_playbook_v2.pdf', visibility: 'internal', chunks: 32, status: 'indexed' }
+  { filename: 'commission_policy_2026.pdf', visibility: 'shared', chunks: 24, status: 'indexed' },
+  { filename: 'sales_kpi_definitions.pdf', visibility: 'shared', chunks: 18, status: 'indexed' },
+  { filename: 'regional_territories_guide.pdf', visibility: 'shared', chunks: 15, status: 'indexed' },
+  { filename: 'discount_approval_matrix.pdf', visibility: 'private', chunks: 11, status: 'indexed' },
+  { filename: 'onboarding_playbook_v2.pdf', visibility: 'shared', chunks: 32, status: 'indexed' }
 ];
 
-const tbody = document.getElementById('doc-rows');
-STATIC_DOCUMENTS.forEach(doc => {
-  const tr = document.createElement('tr');
-  const tdName = document.createElement('td');
-  tdName.textContent = doc.filename;
-  const tdVis = document.createElement('td');
-  tdVis.textContent = doc.visibility;
-  const tdChunks = document.createElement('td');
-  tdChunks.className = 'num';
-  tdChunks.textContent = String(doc.chunks);
-  const tdStatus = document.createElement('td');
-  const badge = document.createElement('span');
-  badge.className = 'badge';
-  badge.textContent = doc.status;
-  tdStatus.append(badge);
-  tr.append(tdName, tdVis, tdChunks, tdStatus);
-  tbody.append(tr);
+const totalDocs = STATIC_DOCUMENTS.length;
+const totalChunks = STATIC_DOCUMENTS.reduce((a, d) => a + d.chunks, 0);
+const indexedCount = STATIC_DOCUMENTS.filter(d => d.status === 'indexed').length;
+const maxChunks = Math.max(...STATIC_DOCUMENTS.map(d => d.chunks), 1);
+
+const KPIS = [
+  { label: 'Documents', value: String(totalDocs), theme: 'kpi-green' },
+  { label: 'Total Chunks', value: String(totalChunks), theme: 'kpi-purple' },
+  { label: 'Indexed', value: String(indexedCount), theme: 'kpi-teal' }
+];
+
+const kpiGrid = document.getElementById('kpi-grid');
+KPIS.forEach(item => {
+  const d = document.createElement('div');
+  d.className = 'kpi ' + item.theme;
+  const s = document.createElement('small');
+  s.textContent = item.label;
+  const b = document.createElement('b');
+  const num = document.createElement('span');
+  NexoraUI.countUp(num, item.value);
+  b.append(num);
+  d.append(s, b);
+  kpiGrid.append(d);
 });
+
+let visFilter = 'all';
+let searchText = '';
+let sortBy = 'name';
+let expandedDoc = null;
+
+function renderDocs() {
+  const grid = document.getElementById('doc-grid');
+  grid.textContent = '';
+
+  const list = STATIC_DOCUMENTS
+    .filter(d => visFilter === 'all' || d.visibility === visFilter)
+    .filter(d => !searchText || d.filename.toLowerCase().includes(searchText.toLowerCase()))
+    .sort((a, b) => sortBy === 'chunks' ? b.chunks - a.chunks : a.filename.localeCompare(b.filename));
+
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state';
+    empty.textContent = 'No documents match your filter.';
+    grid.append(empty);
+    return;
+  }
+
+  list.forEach(doc => {
+    const card = document.createElement('div');
+    card.className = 'card card-lift doc-card';
+
+    const head = document.createElement('div');
+    head.className = 'doc-head';
+    const ico = document.createElement('div');
+    ico.className = 'doc-ico';
+    ico.textContent = 'PDF';
+    const name = document.createElement('div');
+    name.className = 'doc-name';
+    name.textContent = doc.filename;
+    name.setAttribute('title', doc.filename);
+    head.append(ico, name);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta-row';
+    const vis = document.createElement('span');
+    vis.className = 'status-dot ' + (doc.visibility === 'shared' ? 'status-ok' : 'status-warn');
+    vis.textContent = doc.visibility;
+    const sep = document.createElement('span');
+    sep.className = 'meta-sep';
+    const chunks = document.createElement('span');
+    chunks.textContent = doc.chunks + ' chunks';
+    meta.append(vis, sep, chunks);
+
+    const prog = document.createElement('div');
+    prog.className = 'prog-track';
+    const fill = document.createElement('div');
+    fill.className = 'prog-fill';
+    fill.style.width = Math.round((doc.chunks / maxChunks) * 100) + '%';
+    prog.append(fill);
+
+    const pill = document.createElement('span');
+    pill.className = 'pill-solid';
+    pill.textContent = 'Indexed';
+
+    card.append(head, meta, prog, pill);
+
+    if (expandedDoc === doc.filename) {
+      const det = document.createElement('div');
+      det.className = 'doc-details';
+      ['File: ' + doc.filename, 'Visibility: ' + doc.visibility, 'Chunks: ' + doc.chunks, 'Status: ' + doc.status]
+        .forEach(line => {
+          const s = document.createElement('span');
+          s.textContent = line;
+          det.append(s);
+        });
+      card.append(det);
+    }
+
+    card.onclick = () => {
+      expandedDoc = expandedDoc === doc.filename ? null : doc.filename;
+      renderDocs();
+    };
+    grid.append(card);
+  });
+}
+
+NexoraUI.makeFilterChips(
+  document.getElementById('vis-filters'),
+  [
+    { label: 'All', value: 'all' },
+    { label: 'Shared', value: 'shared' },
+    { label: 'Private', value: 'private' }
+  ],
+  'all',
+  val => { visFilter = val; renderDocs(); }
+);
+
+document.getElementById('doc-search').addEventListener('input', e => {
+  searchText = e.target.value.trim();
+  renderDocs();
+});
+document.getElementById('doc-sort').addEventListener('change', e => {
+  sortBy = e.target.value;
+  renderDocs();
+});
+
+renderDocs();
 </script>
 </body>
 </html>
