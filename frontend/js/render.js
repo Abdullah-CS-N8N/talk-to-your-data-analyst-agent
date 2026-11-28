@@ -27,17 +27,40 @@ function periodText(dp) {
 const KW = 'SELECT|FROM|WHERE|GROUP BY|ORDER BY|LIMIT|AND|OR|AS|JOIN|ON|WITH|HAVING|SUM|COUNT|AVG|MIN|MAX|ROUND|DESC|ASC';
 function highlight(pre, sql) {
   const kwTest = new RegExp('^(' + KW + ')$', 'i');
-  sql.split(new RegExp("(\\b(?:" + KW + ")\\b|'[^']*')", 'i')).forEach(tok => {
-    if (!tok) return;
-    if (kwTest.test(tok)) pre.append(el('span', 'k', tok));
-    else if (tok[0] === "'") pre.append(el('span', 's', tok));
-    else pre.append(document.createTextNode(tok));
+  const tokRe = new RegExp("(\\b(?:" + KW + ")\\b|'[^']*')", 'i');
+  sql.split('\n').forEach((line, idx) => {
+    const row = el('div', 'sql-line');
+    row.append(el('span', 'line-num', String(idx + 1)));
+    const code = el('span', 'line-code');
+    line.split(tokRe).forEach(tok => {
+      if (!tok) return;
+      if (kwTest.test(tok)) code.append(el('span', 'k', tok));
+      else if (tok[0] === "'") code.append(el('span', 's', tok));
+      else code.append(document.createTextNode(tok));
+    });
+    row.append(code);
+    pre.append(row);
   });
 }
 
-function kpiNode(k) {
-  const d = el('div', 'kpi');
-  d.append(el('small', '', k.label));
+const KPI_THEMES = ['kpi-green', 'kpi-purple', 'kpi-amber'];
+function kpiIconSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M3 17l6-6 4 4 8-8M17 7h4v4');
+  svg.append(path);
+  return svg;
+}
+
+function kpiNode(k, idx = 0) {
+  const d = el('div', 'kpi ' + KPI_THEMES[idx % KPI_THEMES.length]);
+  const head = el('div', 'kpi-head');
+  const ico = el('div', 'kpi-ico');
+  ico.append(kpiIconSvg());
+  head.append(ico, el('small', '', k.label));
+  d.append(head);
   const b = el('b', '', compact(k.value));
   if (k.unit) b.append(el('i', '', k.unit));
   d.append(b);
@@ -132,7 +155,7 @@ function renderResponse(r) {
 
   if (r.key_numbers && r.key_numbers.length) {
     const k = el('div', 'kpis');
-    r.key_numbers.forEach(x => k.append(kpiNode(x)));
+    r.key_numbers.forEach((x, idx) => k.append(kpiNode(x, idx)));
     card.append(k);
   }
 
@@ -194,6 +217,10 @@ function renderResponse(r) {
     const pre = el('pre');
     highlight(pre, r.sql);
     d.append(s, pre);
+    if (r.execution && typeof r.execution.duration_ms === 'number') {
+      const secs = (r.execution.duration_ms / 1000).toFixed(2);
+      d.append(el('div', 'sql-exec', 'Query executed in ' + secs + 's'));
+    }
     card.append(d);
   }
 
