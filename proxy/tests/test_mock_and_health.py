@@ -1,16 +1,31 @@
 """Tests for proxy health, mock mode, validation errors, and CORS."""
 
 import importlib
+import time
 from uuid import uuid4
 
+import jwt
 from fastapi.testclient import TestClient
 
 from models import ChatResponse, ErrorCode, build_empty_failed_response
+
+TEST_SECRET = "test-jwt-secret-32-chars-minimum!"
+
+
+def _make_token(sub: str = "user-a") -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {"sub": sub, "aud": "authenticated", "iat": now, "exp": now + 300},
+        TEST_SECRET,
+        algorithm="HS256",
+    )
 
 
 def _load_app(monkeypatch, mock_value="true", allowed_origin="http://localhost:5500"):
     monkeypatch.setenv("MOCK", mock_value)
     monkeypatch.setenv("ALLOWED_ORIGIN", allowed_origin)
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", TEST_SECRET)
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
     import main
 
     importlib.reload(main)
@@ -30,6 +45,7 @@ def test_mock_chat_echoes_ids_and_valid_shape(monkeypatch):
     sess_id = str(uuid4())
     res = client.post(
         "/api/analyst/chat",
+        headers={"Authorization": f"Bearer {_make_token()}"},
         json={
             "request_id": req_id,
             "session_id": sess_id,
@@ -48,8 +64,15 @@ def test_mock_chat_echoes_ids_and_valid_shape(monkeypatch):
 
 def test_non_mock_returns_503_placeholder(monkeypatch):
     client = _load_app(monkeypatch, mock_value="false")
+    import main
+
+    async def _noop(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(main.session_store, "ensure_owner", _noop)
     res = client.post(
         "/api/analyst/chat",
+        headers={"Authorization": f"Bearer {_make_token()}"},
         json={
             "request_id": str(uuid4()),
             "session_id": str(uuid4()),
@@ -57,16 +80,17 @@ def test_non_mock_returns_503_placeholder(monkeypatch):
             "locale": "en",
         },
     )
-    assert res.status_code == 503
-    assert res.json() == {
-        "error": {"code": "UPSTREAM_ERROR", "message": "not implemented yet"}
-    }
+    assert res.status_code == 502
+    data = res.json()
+    assert data["status"] == "failed"
+    assert data["error"]["code"] == "UPSTREAM_ERROR"
 
 
 def test_validation_empty_question(monkeypatch):
     client = _load_app(monkeypatch)
     res = client.post(
         "/api/analyst/chat",
+        headers={"Authorization": f"Bearer {_make_token()}"},
         json={
             "request_id": str(uuid4()),
             "session_id": str(uuid4()),
@@ -82,6 +106,7 @@ def test_validation_question_too_long(monkeypatch):
     client = _load_app(monkeypatch)
     res = client.post(
         "/api/analyst/chat",
+        headers={"Authorization": f"Bearer {_make_token()}"},
         json={
             "request_id": str(uuid4()),
             "session_id": str(uuid4()),
@@ -97,6 +122,7 @@ def test_validation_bad_uuid(monkeypatch):
     client = _load_app(monkeypatch)
     res = client.post(
         "/api/analyst/chat",
+        headers={"Authorization": f"Bearer {_make_token()}"},
         json={
             "request_id": "not-a-uuid",
             "session_id": str(uuid4()),
