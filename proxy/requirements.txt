@@ -1,0 +1,2 @@
+# Python dependencies for the FastAPI proxy.
+# TODO: Implement in Step 2 of P2_PLAN.md
