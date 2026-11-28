@@ -92,10 +92,13 @@
   }
 
   function initThemeToggle(btn) {
-    let saved = 'light';
+    let saved = null;
     try {
-      saved = localStorage.getItem('nx_theme') || 'light';
+      saved = localStorage.getItem('nx_theme');
     } catch (e) {}
+    if (!saved) {
+      saved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
     applyTheme(saved);
     if (!btn) return;
     btn.textContent = saved === 'dark' ? 'Light' : 'Dark';
@@ -107,6 +110,7 @@
       try {
         localStorage.setItem('nx_theme', next);
       } catch (e) {}
+      window.dispatchEvent(new CustomEvent('nexora:themechange', { detail: { theme: next } }));
     };
   }
 

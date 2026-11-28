@@ -23,8 +23,10 @@
     <div class="user">
       <div class="ini" id="ini">A</div>
       <span id="email"></span>
-      <button class="side-btn" id="theme-toggle" type="button">Dark</button>
-      <button class="side-btn" id="signout" type="button">Sign out</button>
+    </div>
+    <div class="side-actions">
+      <button class="side-btn" id="theme-toggle" type="button" aria-label="Toggle dark theme">Dark</button>
+      <button class="side-btn" id="signout" type="button" aria-label="Sign out">Sign out</button>
     </div>
   </div>
 </aside>
@@ -55,7 +57,7 @@
         <div class="toolbar">
           <h2 class="section-title">Last 20 Issues</h2>
           <div class="filter-chips" id="issue-filters"></div>
-          <input class="input" id="issue-search" type="search" placeholder="Search request ID or error code..." aria-label="Search issues" style="max-width:260px">
+          <input class="input" id="issue-search" type="search" placeholder="Search issues" aria-label="Search issues" style="max-width:260px">
         </div>
         <div class="scroll">
           <table class="table">
@@ -131,7 +133,7 @@ const totalCost = STATIC_MONITORING.dailyCost.reduce((a, b) => a + b, 0).toFixed
 const COMPUTED_KPIS = [
   { label: 'Total Requests (7d)', value: totalRequests.toLocaleString('en-US'), unit: '', theme: 'kpi-green' },
   { label: 'Success Rate', value: successRate, unit: '%', theme: 'kpi-purple' },
-  { label: 'Avg Issue Latency', value: avgIssueLatency.toLocaleString('en-US'), unit: 'ms', theme: 'kpi-amber' },
+  { label: 'Avg latency (issues)', value: avgIssueLatency.toLocaleString('en-US'), unit: 'ms', theme: 'kpi-amber' },
   { label: '7d LLM Cost', value: '$' + totalCost, unit: '', theme: 'kpi-teal' }
 ];
 
