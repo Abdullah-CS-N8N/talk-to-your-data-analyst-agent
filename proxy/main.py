@@ -1,5 +1,6 @@
 """FastAPI proxy application entrypoint, CORS configuration, and routes."""
 
+from contextlib import asynccontextmanager
 import os
 from typing import Optional
 
@@ -20,10 +21,50 @@ from models import (
     build_empty_failed_response,
 )
 from n8n_client import call_n8n
+from ratelimit import RateLimitExceededError, SlidingWindowRateLimiter
+from reports import (
+    ReportAuthError,
+    ReportRequest,
+    ReportStorageError,
+    ReportValidationError,
+    upload_report,
+    verify_webhook_secret,
+)
 from sessions import SessionNotFoundError, SessionStore, SessionStoreError
 
-app = FastAPI(title="NEXORA Proxy", version="0.1.0")
+
+def validate_startup_env() -> None:
+    """Fail fast at startup when MOCK is not true and required env vars are missing."""
+    if os.getenv("MOCK", "").lower() == "true":
+        return
+
+    required = [
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "REPORTS_BUCKET",
+        "N8N_CHAT_WEBHOOK_URL",
+        "NEXORA_N8N_WEBHOOK_SECRET",
+        "ALLOWED_ORIGIN",
+    ]
+    missing = [name for name in required if not os.getenv(name, "").strip()]
+    if not os.getenv("SUPABASE_JWT_SECRET", "").strip() and not os.getenv("SUPABASE_JWKS_URL", "").strip():
+        missing.append("SUPABASE_JWT_SECRET or SUPABASE_JWKS_URL")
+
+    if missing:
+        raise RuntimeError(
+            "Missing required environment variables for non-mock mode: " + ", ".join(missing)
+        )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    validate_startup_env()
+    yield
+
+
+app = FastAPI(title="NEXORA Proxy", version="0.1.0", lifespan=lifespan)
 session_store = SessionStore()
+rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
 
 allowed_origin = os.getenv("ALLOWED_ORIGIN", "").strip()
 allow_origins = [allowed_origin] if allowed_origin else []
@@ -36,9 +77,14 @@ app.add_middleware(
 )
 
 
-def _error_response(status_code: int, code: ErrorCode, message: str) -> JSONResponse:
+def _error_response(
+    status_code: int,
+    code: ErrorCode,
+    message: str,
+    headers: Optional[dict[str, str]] = None,
+) -> JSONResponse:
     body = ErrorBody(error=ErrorDetail(code=code, message=message))
-    return JSONResponse(status_code=status_code, content=body.model_dump())
+    return JSONResponse(status_code=status_code, content=body.model_dump(), headers=headers)
 
 
 @app.exception_handler(AuthError)
@@ -73,7 +119,17 @@ async def analyst_chat(
     payload: ChatRequest,
     user_id: str = Depends(get_current_user),
 ):
-    """Chat endpoint: JWT -> validation -> ownership -> mock/n8n."""
+    """Chat endpoint: JWT -> validation -> rate limit -> ownership -> mock/n8n."""
+    try:
+        rate_limiter.check(user_id)
+    except RateLimitExceededError as exc:
+        return _error_response(
+            429,
+            ErrorCode.RATE_LIMITED,
+            str(exc),
+            headers={"Retry-After": str(exc.retry_after)},
+        )
+
     try:
         await session_store.ensure_owner(payload.session_id, user_id, payload.channel)
     except SessionNotFoundError:
@@ -98,3 +154,24 @@ async def analyst_chat(
 
     status_code, chat_resp = await call_n8n(internal_req)
     return JSONResponse(status_code=status_code, content=chat_resp.model_dump(mode="json"))
+
+
+@app.post("/api/internal/reports", status_code=201)
+async def internal_reports(
+    payload: ReportRequest,
+    x_nexora_webhook_secret: Optional[str] = Header(default=None),
+):
+    """Internal endpoint for WF-7 to upload weekly HTML digests to private Supabase Storage."""
+    try:
+        verify_webhook_secret(x_nexora_webhook_secret)
+    except ReportAuthError:
+        return _error_response(401, ErrorCode.UNAUTHORIZED, "Invalid internal webhook secret.")
+
+    try:
+        path = await upload_report(payload)
+    except ReportValidationError as exc:
+        return _error_response(400, ErrorCode.VALIDATION_ERROR, exc.message)
+    except ReportStorageError:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, "Failed to persist report to storage.")
+
+    return JSONResponse(status_code=201, content={"path": path})

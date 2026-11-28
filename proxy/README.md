@@ -16,6 +16,8 @@ Set `MOCK=true` and `ALLOWED_ORIGIN=http://localhost:5500` in `.env` for mock mo
 
 ## Run
 
+Run as a **single uvicorn process without `--reload`** during tests (rate limiting is in-memory):
+
 ```bash
 uvicorn main:app --port 8000
 ```
