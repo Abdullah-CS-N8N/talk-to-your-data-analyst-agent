@@ -1,2 +1,174 @@
-<!-- Static Monitoring page displaying KPIs, charts, and recent issues snapshot. -->
-<!-- TODO: Implement in Step 7 of P2_PLAN.md -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXORA – Monitoring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><div class="mark">N</div>Nexora</div>
+  <nav class="nav">
+    <a href="chat.html"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</a>
+    <a href="knowledge.html"><svg viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>Knowledge</a>
+    <a href="monitoring.html" class="on"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
+  </nav>
+  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span><button class="signout" id="signout" type="button">Sign out</button></div>
+</aside>
+<div class="main">
+  <div class="feed">
+    <div class="col">
+      <div class="card">
+        <div>
+          <h2 style="margin:0 0 4px;font-size:20px">System Monitoring</h2>
+          <p style="color:var(--mute);font-size:14px">Static snapshot of daily health, LLM cost, and recent issues.</p>
+        </div>
+        <div class="kpis" id="kpi-grid"></div>
+        <div class="pair">
+          <div class="panel">
+            <h4>Daily Cost (USD)</h4>
+            <div class="chartbox" style="height:220px"><canvas id="cost-chart"></canvas></div>
+          </div>
+          <div class="panel">
+            <h4>Requests by Status per Day</h4>
+            <div class="chartbox" style="height:220px"><canvas id="status-chart"></canvas></div>
+          </div>
+        </div>
+        <div class="panel">
+          <h4>Last 20 Issues</h4>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Request ID</th>
+                  <th>Status</th>
+                  <th>Error Code</th>
+                  <th class="num">Duration (ms)</th>
+                </tr>
+              </thead>
+              <tbody id="issue-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/config.js"></script>
+<script src="js/auth.js"></script>
+<script>
+requireAuth().then(ok => { if (ok) initUserSidebar(); });
+
+// Static snapshot data (no backend endpoint in P2 scope; replace with P1 ops.v_daily_health / ops.v_daily_cost snapshot).
+const STATIC_MONITORING = {
+  kpis: [
+    { label: 'Total Requests (7d)', value: '1,284', unit: '' },
+    { label: 'Success Rate', value: '96.4', unit: '%' },
+    { label: 'Avg Latency', value: '1,420', unit: 'ms' },
+    { label: '7d LLM Cost', value: '$14.82', unit: '' }
+  ],
+  days: ['Nov 21', 'Nov 22', 'Nov 23', 'Nov 24', 'Nov 25', 'Nov 26', 'Nov 27'],
+  dailyCost: [1.85, 2.10, 1.92, 2.40, 2.15, 2.05, 2.35],
+  completed: [162, 178, 170, 195, 180, 172, 181],
+  blocked: [4, 3, 5, 6, 4, 3, 5],
+  failed: [2, 1, 3, 2, 1, 2, 5],
+  issues: [
+    { time: '2026-11-27 23:41', request_id: 'a1b2c3d4-0001', status: 'failed', error_code: 'TIMEOUT', duration_ms: 60012 },
+    { time: '2026-11-27 22:15', request_id: 'a1b2c3d4-0002', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 145 },
+    { time: '2026-11-27 19:03', request_id: 'a1b2c3d4-0003', status: 'failed', error_code: 'UPSTREAM_ERROR', duration_ms: 3420 },
+    { time: '2026-11-27 17:50', request_id: 'a1b2c3d4-0004', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 132 },
+    { time: '2026-11-27 15:22', request_id: 'a1b2c3d4-0005', status: 'failed', error_code: 'LLM_ERROR', duration_ms: 4890 },
+    { time: '2026-11-26 21:10', request_id: 'a1b2c3d4-0006', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 120 },
+    { time: '2026-11-26 18:44', request_id: 'a1b2c3d4-0007', status: 'failed', error_code: 'TIMEOUT', duration_ms: 60005 },
+    { time: '2026-11-26 14:12', request_id: 'a1b2c3d4-0008', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 118 },
+    { time: '2026-11-25 20:05', request_id: 'a1b2c3d4-0009', status: 'failed', error_code: 'UPSTREAM_ERROR', duration_ms: 2110 },
+    { time: '2026-11-25 16:30', request_id: 'a1b2c3d4-0010', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 140 },
+    { time: '2026-11-24 22:19', request_id: 'a1b2c3d4-0011', status: 'failed', error_code: 'LLM_ERROR', duration_ms: 5120 },
+    { time: '2026-11-24 19:47', request_id: 'a1b2c3d4-0012', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 125 },
+    { time: '2026-11-24 13:08', request_id: 'a1b2c3d4-0013', status: 'failed', error_code: 'TIMEOUT', duration_ms: 60008 },
+    { time: '2026-11-23 21:55', request_id: 'a1b2c3d4-0014', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 110 },
+    { time: '2026-11-23 18:11', request_id: 'a1b2c3d4-0015', status: 'failed', error_code: 'UPSTREAM_ERROR', duration_ms: 1980 },
+    { time: '2026-11-23 11:34', request_id: 'a1b2c3d4-0016', status: 'failed', error_code: 'LLM_ERROR', duration_ms: 4320 },
+    { time: '2026-11-22 20:28', request_id: 'a1b2c3d4-0017', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 135 },
+    { time: '2026-11-22 15:02', request_id: 'a1b2c3d4-0018', status: 'failed', error_code: 'UPSTREAM_ERROR', duration_ms: 2740 },
+    { time: '2026-11-21 19:40', request_id: 'a1b2c3d4-0019', status: 'blocked', error_code: 'UNSAFE_REQUEST', duration_ms: 128 },
+    { time: '2026-11-21 12:15', request_id: 'a1b2c3d4-0020', status: 'failed', error_code: 'TIMEOUT', duration_ms: 60002 }
+  ]
+};
+
+const kpiGrid = document.getElementById('kpi-grid');
+STATIC_MONITORING.kpis.forEach(item => {
+  const d = document.createElement('div');
+  d.className = 'kpi';
+  const s = document.createElement('small');
+  s.textContent = item.label;
+  const b = document.createElement('b');
+  b.textContent = item.value;
+  if (item.unit) {
+    const i = document.createElement('i');
+    i.textContent = item.unit;
+    b.append(i);
+  }
+  d.append(s, b);
+  kpiGrid.append(d);
+});
+
+const issueBody = document.getElementById('issue-rows');
+STATIC_MONITORING.issues.forEach(row => {
+  const tr = document.createElement('tr');
+  [row.time, row.request_id, row.status, row.error_code].forEach(val => {
+    const td = document.createElement('td');
+    td.textContent = val;
+    tr.append(td);
+  });
+  const tdDur = document.createElement('td');
+  tdDur.className = 'num';
+  tdDur.textContent = String(row.duration_ms);
+  tr.append(tdDur);
+  issueBody.append(tr);
+});
+
+if (window.Chart) {
+  new Chart(document.getElementById('cost-chart'), {
+    type: 'line',
+    data: {
+      labels: STATIC_MONITORING.days,
+      datasets: [{
+        label: 'Cost ($)',
+        data: STATIC_MONITORING.dailyCost,
+        borderColor: '#0B7A57',
+        backgroundColor: 'rgba(52,211,153,0.18)',
+        fill: true,
+        tension: 0.3
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+  });
+
+  new Chart(document.getElementById('status-chart'), {
+    type: 'bar',
+    data: {
+      labels: STATIC_MONITORING.days,
+      datasets: [
+        { label: 'Completed', data: STATIC_MONITORING.completed, backgroundColor: '#16A877' },
+        { label: 'Blocked', data: STATIC_MONITORING.blocked, backgroundColor: '#F5A524' },
+        { label: 'Failed', data: STATIC_MONITORING.failed, backgroundColor: '#D92D20' }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
+    }
+  });
+}
+</script>
+</body>
+</html>
