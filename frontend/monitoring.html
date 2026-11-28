@@ -22,57 +22,62 @@
 </aside>
 <div class="main">
   <div class="feed">
-    <div class="col">
-      <div class="card">
+    <div class="page-wrap">
+      <header class="page-header">
         <div>
-          <h2 style="margin:0 0 4px;font-size:20px">System Monitoring</h2>
-          <p style="color:var(--mute);font-size:14px">Static snapshot of daily health, LLM cost, and recent issues.</p>
+          <h1>System Monitoring</h1>
+          <p>Daily health, LLM cost, and recent issues across analyst queries.</p>
         </div>
-        <div class="kpis" id="kpi-grid"></div>
-        <div class="pair">
-          <div class="panel">
-            <h4>Daily Cost (USD)</h4>
-            <div class="chartbox" style="height:220px"><canvas id="cost-chart"></canvas></div>
-          </div>
-          <div class="panel">
-            <h4>Requests by Status per Day</h4>
-            <div class="chartbox" style="height:220px"><canvas id="status-chart"></canvas></div>
-          </div>
+        <span class="chip">Static snapshot · Nov 27, 2026</span>
+      </header>
+
+      <section class="kpis" id="kpi-grid"></section>
+
+      <section class="pair">
+        <div class="card">
+          <h2 class="section-title">Daily Cost (USD)</h2>
+          <div class="chartbox" style="height:240px"><canvas id="cost-chart"></canvas></div>
         </div>
-        <div class="panel">
-          <h4>Last 20 Issues</h4>
-          <div class="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Request ID</th>
-                  <th>Status</th>
-                  <th>Error Code</th>
-                  <th class="num">Duration (ms)</th>
-                </tr>
-              </thead>
-              <tbody id="issue-rows"></tbody>
-            </table>
-          </div>
+        <div class="card">
+          <h2 class="section-title">Requests by Status per Day</h2>
+          <div class="chartbox" style="height:240px"><canvas id="status-chart"></canvas></div>
         </div>
-      </div>
+      </section>
+
+      <section class="card">
+        <h2 class="section-title">Last 20 Issues</h2>
+        <div class="scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Request ID</th>
+                <th>Status</th>
+                <th>Error Code</th>
+                <th class="num">Duration (ms)</th>
+              </tr>
+            </thead>
+            <tbody id="issue-rows"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
   </div>
 </div>
 
 <script src="js/config.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/charts.js"></script>
 <script>
 requireAuth().then(ok => { if (ok) initUserSidebar(); });
 
 // Static snapshot data (no backend endpoint in P2 scope; replace with P1 ops.v_daily_health / ops.v_daily_cost snapshot).
 const STATIC_MONITORING = {
   kpis: [
-    { label: 'Total Requests (7d)', value: '1,284', unit: '' },
-    { label: 'Success Rate', value: '96.4', unit: '%' },
-    { label: 'Avg Latency', value: '1,420', unit: 'ms' },
-    { label: '7d LLM Cost', value: '$14.82', unit: '' }
+    { label: 'Total Requests (7d)', value: '1,284', unit: '', theme: 'kpi-green' },
+    { label: 'Success Rate', value: '96.4', unit: '%', theme: 'kpi-purple' },
+    { label: 'Avg Latency', value: '1,420', unit: 'ms', theme: 'kpi-amber' },
+    { label: '7d LLM Cost', value: '$14.82', unit: '', theme: 'kpi-teal' }
   ],
   days: ['Nov 21', 'Nov 22', 'Nov 23', 'Nov 24', 'Nov 25', 'Nov 26', 'Nov 27'],
   dailyCost: [1.85, 2.10, 1.92, 2.40, 2.15, 2.05, 2.35],
@@ -103,12 +108,28 @@ const STATIC_MONITORING = {
   ]
 };
 
+function kpiIconSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M3 17l6-6 4 4 8-8M17 7h4v4');
+  svg.append(path);
+  return svg;
+}
+
 const kpiGrid = document.getElementById('kpi-grid');
 STATIC_MONITORING.kpis.forEach(item => {
   const d = document.createElement('div');
-  d.className = 'kpi';
+  d.className = 'kpi ' + item.theme;
+  const head = document.createElement('div');
+  head.className = 'kpi-head';
+  const ico = document.createElement('div');
+  ico.className = 'kpi-ico';
+  ico.append(kpiIconSvg());
   const s = document.createElement('small');
   s.textContent = item.label;
+  head.append(ico, s);
   const b = document.createElement('b');
   b.textContent = item.value;
   if (item.unit) {
@@ -116,58 +137,59 @@ STATIC_MONITORING.kpis.forEach(item => {
     i.textContent = item.unit;
     b.append(i);
   }
-  d.append(s, b);
+  d.append(head, b);
   kpiGrid.append(d);
 });
 
+const STATUS_BADGE = { completed: 'badge-ok', blocked: 'badge-warn', failed: 'badge-err' };
 const issueBody = document.getElementById('issue-rows');
 STATIC_MONITORING.issues.forEach(row => {
   const tr = document.createElement('tr');
-  [row.time, row.request_id, row.status, row.error_code].forEach(val => {
-    const td = document.createElement('td');
-    td.textContent = val;
-    tr.append(td);
-  });
+
+  const tdTime = document.createElement('td');
+  tdTime.textContent = row.time;
+
+  const tdReq = document.createElement('td');
+  tdReq.className = 'mono-cell';
+  tdReq.textContent = row.request_id;
+  tdReq.setAttribute('title', row.request_id);
+
+  const tdStatus = document.createElement('td');
+  const stBadge = document.createElement('span');
+  stBadge.className = 'badge ' + (STATUS_BADGE[row.status] || 'badge-info');
+  stBadge.textContent = row.status;
+  tdStatus.append(stBadge);
+
+  const tdCode = document.createElement('td');
+  const codeChip = document.createElement('span');
+  codeChip.className = 'chip mono';
+  codeChip.textContent = row.error_code;
+  tdCode.append(codeChip);
+
   const tdDur = document.createElement('td');
   tdDur.className = 'num';
-  tdDur.textContent = String(row.duration_ms);
-  tr.append(tdDur);
+  tdDur.textContent = row.duration_ms.toLocaleString('en');
+
+  tr.append(tdTime, tdReq, tdStatus, tdCode, tdDur);
   issueBody.append(tr);
 });
 
-if (window.Chart) {
-  new Chart(document.getElementById('cost-chart'), {
-    type: 'line',
-    data: {
-      labels: STATIC_MONITORING.days,
-      datasets: [{
-        label: 'Cost ($)',
-        data: STATIC_MONITORING.dailyCost,
-        borderColor: '#0B7A57',
-        backgroundColor: 'rgba(52,211,153,0.18)',
-        fill: true,
-        tension: 0.3
-      }]
-    },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
-  });
-
-  new Chart(document.getElementById('status-chart'), {
-    type: 'bar',
-    data: {
-      labels: STATIC_MONITORING.days,
-      datasets: [
-        { label: 'Completed', data: STATIC_MONITORING.completed, backgroundColor: '#16A877' },
-        { label: 'Blocked', data: STATIC_MONITORING.blocked, backgroundColor: '#F5A524' },
-        { label: 'Failed', data: STATIC_MONITORING.failed, backgroundColor: '#D92D20' }
-      ]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } }
-    }
-  });
+if (window.NexoraCharts) {
+  window.NexoraCharts.createLineChart(
+    document.getElementById('cost-chart'),
+    STATIC_MONITORING.days,
+    STATIC_MONITORING.dailyCost,
+    'Cost ($)'
+  );
+  window.NexoraCharts.createStackedBarChart(
+    document.getElementById('status-chart'),
+    STATIC_MONITORING.days,
+    [
+      { label: 'Completed', data: STATIC_MONITORING.completed, backgroundColor: '#12A474' },
+      { label: 'Blocked', data: STATIC_MONITORING.blocked, backgroundColor: '#F59E0B' },
+      { label: 'Failed', data: STATIC_MONITORING.failed, backgroundColor: '#E5484D' }
+    ]
+  );
 }
 </script>
 </body>
