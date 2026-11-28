@@ -2,6 +2,23 @@
 
 Thin FastAPI proxy between the static `frontend/` and n8n / Supabase.
 
+## Environment Variables
+
+> **Note:** The proxy does **not** load `.env` automatically (`python-dotenv` is not used). Export variables in your shell before running `uvicorn` (e.g. `set -a && source .env && set +a`).
+
+| Variable | Where | Secret / Public | Notes |
+| :--- | :--- | :--- | :--- |
+| `MOCK` | `proxy/.env` | Config | `true` for Mock B.1 mode; `false` for real n8n/Supabase |
+| `ALLOWED_ORIGIN` | `proxy/.env` | Config | Exact frontend origin (e.g. `http://localhost:5500`) |
+| `SUPABASE_URL` | `proxy/.env` | Public | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | `proxy/.env` | Secret | Used by `SessionStore` and `reports.py` |
+| `SUPABASE_JWT_SECRET` | `proxy/.env` | Secret | HS256 JWT secret (or use `SUPABASE_JWKS_URL`) |
+| `SUPABASE_JWKS_URL` | `proxy/.env` | Config | Asymmetric JWKS URL (used if `SUPABASE_JWT_SECRET` is unset) |
+| `N8N_CHAT_WEBHOOK_URL` | `proxy/.env` | Secret | n8n WF-1 webhook URL |
+| `NEXORA_N8N_WEBHOOK_SECRET` | `proxy/.env` | Secret | Shared secret for `x-nexora-webhook-secret` |
+| `N8N_TIMEOUT_SECONDS` | `proxy/.env` | Config | Optional, defaults to `60` |
+| `REPORTS_BUCKET` | `proxy/.env` | Config | **Required** in non-mock mode (no default) |
+
 ## Setup (Python 3.11+)
 
 ```bash
@@ -12,7 +29,11 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Set `MOCK=true` and `ALLOWED_ORIGIN=http://localhost:5500` in `.env` for mock mode.
+Load `.env` into your shell:
+
+```bash
+set -a && source .env && set +a
+```
 
 ## Run
 
@@ -22,24 +43,23 @@ Run as a **single uvicorn process without `--reload`** during tests (rate limiti
 uvicorn main:app --port 8000
 ```
 
-## Test with curl (Mock Mode)
+## Generate Dev Tokens (User A / User B)
 
 ```bash
-curl -s http://localhost:8000/api/health
-
-curl -s -X POST http://localhost:8000/api/analyst/chat \
-  -H "Content-Type: application/json" \
-  -d '{
-    "request_id": "11111111-1111-1111-1111-111111111111",
-    "session_id": "22222222-2222-2222-2222-222222222222",
-    "question": "What is the revenue for the last 7 days?",
-    "locale": "en"
-  }'
+export SUPABASE_JWT_SECRET="your-dev-secret"
+python scripts/make_dev_token.py user-a
+python scripts/make_dev_token.py user-b
 ```
 
 ## Run pytest
 
 ```bash
 cd proxy
-pytest
+python -m pytest -v
 ```
+
+## Known Blocked Items
+
+* **P1:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, JWT verification method, User A & B accounts, `chat_sessions` PK confirmation, and `REPORTS_BUCKET` name.
+* **P3:** `N8N_CHAT_WEBHOOK_URL` and `NEXORA_N8N_WEBHOOK_SECRET`.
+* **P4:** WF-7 integration test against `POST /api/internal/reports`.
