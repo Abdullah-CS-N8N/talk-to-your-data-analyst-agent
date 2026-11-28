@@ -226,10 +226,14 @@ sequenceDiagram
 | **User Rate Limit Exceeded** (>20 requests / minute) | `429` | `{"error": {"code": "RATE_LIMITED", "message": string}}` | `RATE_LIMITED` | "Rate limit exceeded. Maximum 20 requests per minute allowed." |
 | **Session Ownership Conflict** (Session exists but owned by another user) | `404` | `{"error": {"code": "NOT_FOUND", "message": string}}` | `NOT_FOUND` | "Session not found." (Does not reveal session existence) |
 | **n8n Down / HTTP 5xx / Network Error / Malformed JSON** | `502` | **Full `ChatResponse`** (Appendix A.1)<br/>`status="failed"`, `error.code="UPSTREAM_ERROR"` | `UPSTREAM_ERROR` | User-friendly message ("The data analyst service is currently unavailable. Please try again later.") |
+| **n8n Answers 401 / 403 (Webhook Secret Rejected)** | `502` | **Full `ChatResponse`** (Appendix A.1)<br/>`status="failed"`, `error.code="UPSTREAM_ERROR"` | `UPSTREAM_ERROR` | User-friendly message ("The data analyst service is currently unavailable. Please try again later.") |
+| **n8n Returns Valid JSON Not Matching `ChatResponse` Model** | `502` | **Full `ChatResponse`** (Appendix A.1)<br/>`status="failed"`, `error.code="UPSTREAM_ERROR"` | `UPSTREAM_ERROR` | User-friendly message ("The data analyst service returned an unexpected response. Please try again later.") |
 | **n8n Request Timeout** (>60 seconds) | `504` | **Full `ChatResponse`** (Appendix A.1)<br/>`status="failed"`, `error.code="TIMEOUT"` | `TIMEOUT` | User-friendly message ("Analysis query timed out after 60 seconds.") |
 | **Reports: Invalid Secret** | `401` | `{"error": {"code": "UNAUTHORIZED", "message": string}}` | `UNAUTHORIZED` | "Invalid internal webhook secret." |
 | **Reports: Invalid Filename or HTML > 1MB** | `400` | `{"error": {"code": "VALIDATION_ERROR", "message": string}}` | `VALIDATION_ERROR` | Specific formatting requirement failure description |
 | **Reports: Supabase Storage Failure** | `502` | `{"error": {"code": "UPSTREAM_ERROR", "message": string}}` | `UPSTREAM_ERROR` | "Failed to persist report to storage." |
+
+> **Empty Failed `ChatResponse` (for 502/504)**: `status="failed"`, `intent="data"`, `request_id` and `session_id` echoed from the request, `answer=""` (empty string), `error={"code": ..., "message": ...}`, `table={"columns": [], "rows": []}`, all arrays `[]`, all other fields `null`.
 
 > **Crucial Rule**: Technical stack traces, SQL errors, internal URLs, and secrets are logged to server console/logs only and are NEVER leaked in HTTP response bodies.
 
@@ -244,7 +248,7 @@ sequenceDiagram
 | `SUPABASE_ANON_KEY` | `frontend/js/config.js` | **Public** | Frontend | Supabase anonymous public client key |
 | `ALLOWED_ORIGIN` | `proxy/.env` | **Config** | Proxy | CORS origin allowed to access FastAPI (e.g. `http://localhost:5500`) |
 | `MOCK` | `proxy/.env` | **Config** | Proxy | Boolean flag (`true`/`false`). If `true`, returns Appendix B.1 mock |
-| `REPORTS_BUCKET` | `proxy/.env` | **Config** | Proxy | Name of private Supabase bucket (defaults to `nexora-reports`) |
+| `REPORTS_BUCKET` | `proxy/.env` | **Config** | Proxy | Name of private Supabase bucket (required; proxy fails at startup with a clear error if unset) |
 | `SUPABASE_SERVICE_ROLE_KEY` | `proxy/.env` | **Secret** | Proxy | Supabase service role secret (for `chat_sessions` and Storage) |
 | `SUPABASE_JWT_SECRET` | `proxy/.env` | **Secret** | Proxy | HMAC secret for verifying Supabase JWTs (optional if JWKS used) |
 | `SUPABASE_JWKS_URL` | `proxy/.env` | **Config** | Proxy | JWKS endpoint URL for asymmetric Supabase JWT verification |
@@ -256,11 +260,11 @@ sequenceDiagram
 ## 8. Open Questions & Ambiguities in Contracts
 
 1. **Exact Storage Bucket Name (`REPORTS_BUCKET`)**:
-   - Appendix D5 and Appendix F5 refer to a private bucket named `nexora-reports` created by P1. However, to maintain flexibility across test and staging environments, the bucket name must be configurable via an environment variable (`REPORTS_BUCKET`). We will support `REPORTS_BUCKET` in `.env` with a default of `nexora-reports`.
+   - The exact private bucket name is still unconfirmed by P1. `REPORTS_BUCKET` has no default value and is required; the proxy must fail at startup with a clear error message if it is not set.
 2. **Supabase JWT Verification Method**:
    - Supabase projects can sign JWTs using either HMAC-SHA256 (with legacy JWT Secret) or RS256/ES256 (via JWKS endpoint `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`).
    - *Resolution*: FastAPI `auth.py` will support both `SUPABASE_JWKS_URL` and `SUPABASE_JWT_SECRET`. If `SUPABASE_JWKS_URL` is configured, it fetches public keys; if `SUPABASE_JWT_SECRET` is configured, it verifies via HMAC.
 3. **Local Development Hosting & Tunneling**:
    - When running locally, frontend (e.g., Live Server on port 5500), FastAPI (port 8000), and n8n (cloud or local) need to communicate. If n8n WF-7 runs in cloud while FastAPI runs on localhost, a tunnel (e.g. ngrok/localtunnel) or deployed FastAPI instance is required for `/api/internal/reports`.
-4. **`chat_sessions` Schema Definition**:
-   - Requirements mention columns `(session_id, owner_id, channel)`. Does `chat_sessions` have a primary key on `session_id`, and are there foreign keys referencing `auth.users(id)`? In proxy, we will perform upsert: `INSERT INTO chat_sessions (session_id, owner_id, channel) VALUES (...) ON CONFLICT (session_id) DO NOTHING` and then query `SELECT owner_id FROM chat_sessions WHERE session_id = :session_id`.
+4. **`chat_sessions` Schema & Auth Sign-Up**:
+   - P1 must confirm that `session_id` is the `PRIMARY KEY` of `chat_sessions` (required for `INSERT INTO chat_sessions (session_id, owner_id, channel) VALUES (...) ON CONFLICT (session_id) DO NOTHING`, followed by `SELECT owner_id FROM chat_sessions WHERE session_id = :session_id`), and that public sign-up is disabled in Supabase Auth.
