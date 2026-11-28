@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXORA – Chat</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--bg:#F1F7F4;--card:#fff;--line:#DDE8E3;--ink:#0F2A22;--mute:#5E766C;--g1:#0B7A57;--g2:#34D399;--s1:#0B3D2F;--s2:#072A21;--code:#0E1A2B}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.55 Inter,'IBM Plex Sans Arabic',system-ui,sans-serif;color:var(--ink);background:var(--bg);display:flex}
+a{color:inherit}
+/* sidebar */
+.side{width:248px;flex:none;background:linear-gradient(180deg,var(--s1),var(--s2));color:#bcd9cc;display:flex;flex-direction:column;padding:20px 14px}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 22px;color:#fff;font-weight:700;font-size:21px}
+.mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--g2),var(--g1));display:grid;place-items:center;color:#06281e;font-weight:800}
+.nav a{display:flex;align-items:center;gap:12px;padding:11px 14px;margin-bottom:4px;border-radius:12px;text-decoration:none;font-weight:500}
+.nav a:hover{background:rgba(255,255,255,.07)}
+.nav a.on{background:rgba(52,211,153,.16);color:#fff}
+.nav a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--g2);outline-offset:2px}
+.nav svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.newchat{margin:14px 0;padding:12px;border:0;border-radius:12px;background:linear-gradient(90deg,#0E8F63,#16A877);color:#fff;font:inherit;font-weight:600;cursor:pointer}
+.newchat:hover{filter:brightness(1.08)}
+.user{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;background:rgba(255,255,255,.06);color:#fff;font-size:13px;min-width:0}
+.user .ini{width:34px;height:34px;border-radius:50%;background:#1b7f5f;display:grid;place-items:center;font-weight:700;flex:none}
+.user span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
+.feed{flex:1;overflow-y:auto;padding:28px 32px 12px}
+.col{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:18px}
+.me{align-self:flex-end;max-width:75%;background:linear-gradient(135deg,#0B6B4D,#0E8F63);color:#fff;padding:12px 18px;border-radius:18px 18px 4px 18px;font-weight:500;overflow-wrap:anywhere}
+.row{display:flex;gap:12px;align-items:flex-start}
+.av{width:36px;height:36px;border-radius:50%;background:#0A2F25;color:var(--g2);display:grid;place-items:center;font-weight:800;flex:none}
+.card{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:14px;box-shadow:0 1px 2px rgba(15,42,34,.05)}
+.card.blocked{border-left:4px solid #E58A1F;background:#FFFAF1}
+.card.failed{border-left:4px solid #D92D20;background:#FFF6F5}
+.card p{margin:0}
+.answer{font-size:17px;font-weight:500;line-height:1.5}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:linear-gradient(135deg,#EDFAF3,#fff)}
+.kpi small{display:block;color:var(--mute)}
+.kpi b{font-size:22px;font-weight:700}
+.kpi i{font-style:normal;font-size:14px;color:var(--mute);margin-inline-start:4px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pair.one{grid-template-columns:1fr}
+.panel{border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.panel h4{margin:0 0 8px;font-size:14px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{background:#F1F7F4;text-align:left;font-weight:600;padding:8px 10px;white-space:nowrap}
+td{padding:8px 10px;border-top:1px solid var(--line)}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.chartbox{position:relative}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:#EEF5F2;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;color:#2B473C}
+.chip.ok::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#16A34A;margin-inline-end:7px}
+.chip.cite{background:#fff}
+.badge{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#D1FADF;color:#05603A;align-self:flex-start}
+.sql{background:var(--code);border-radius:12px;color:#d6e2f0}
+.sql summary{padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-weight:600;list-style:none}
+.sql summary::-webkit-details-marker{display:none}
+.copy{background:none;border:0;color:#9fb3c8;font:inherit;font-size:13px;cursor:pointer}
+.sql pre{margin:0;padding:2px 14px 14px;overflow-x:auto;white-space:pre-wrap;font:13px/1.65 ui-monospace,Menlo,Consolas,monospace}
+.k{color:#7cb7ff}.s{color:#86e0a1}
+.warn{display:flex;gap:8px;align-items:center;font-size:13px;color:#92400E}
+.warn::before{content:"!";display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#F5A524;color:#fff;font-weight:700;font-size:12px;flex:none}
+.stmsg b{display:block;margin-bottom:2px}
+.card.blocked .stmsg b{color:#B54708}.card.failed .stmsg b{color:#B42318}
+.typing{display:flex;align-items:center;gap:10px;color:var(--mute);padding-inline-start:48px}
+.typing span{width:8px;height:8px;border-radius:50%;background:var(--g1);animation:b 1.2s infinite ease-in-out}
+.typing span:nth-child(2){animation-delay:.15s}.typing span:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.typing span{animation:none}}
+.welcome h2{margin:0 0 4px;font-size:20px}
+.welcome p{color:var(--mute)}
+.sug{display:flex;flex-wrap:wrap;gap:8px}
+.sug button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer}
+.sug button:hover{border-color:var(--g1);color:var(--g1)}
+/* composer */
+.bar{padding:10px 32px 14px}
+.inp{max-width:900px;margin:0 auto;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 8px 6px 20px;box-shadow:0 2px 10px rgba(15,42,34,.06)}
+.inp input{flex:1;min-width:0;border:0;outline:0;font:inherit;background:none;color:var(--ink)}
+.send{width:42px;height:42px;border:0;border-radius:50%;background:linear-gradient(135deg,#0E8F63,#16A877);color:#fff;cursor:pointer;display:grid;place-items:center}
+.send:disabled{opacity:.45;cursor:not-allowed}
+.send svg{width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hint{max-width:900px;margin:8px auto 0;font-size:12.5px;color:var(--mute);text-align:center}
+@media(max-width:900px){.pair{grid-template-columns:1fr}}
+@media(max-width:760px){body{flex-direction:column}.side{width:auto;flex-direction:row;align-items:center;gap:8px;padding:10px;overflow-x:auto}.brand{padding:0 8px}.nav{display:flex}.nav a{margin:0}.user{display:none}.newchat{margin:0;white-space:nowrap}.feed,.bar{padding-inline:14px}.me{max-width:90%}}
+</style>
+</head>
+<body>
+<aside class="side">
+  <div class="brand"><div class="mark">N</div>Nexora</div>
+  <nav class="nav">
+    <a href="chat.html" class="on"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</a>
+    <a href="knowledge.html"><svg viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>Knowledge</a>
+    <a href="monitoring.html"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
+  </nav>
+  <button class="newchat" id="newchat">+ New chat</button>
+  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span></div>
+</aside>
+<div class="main">
+  <div class="feed" id="feed"><div class="col" id="col">
+    <div class="welcome card" id="welcome">
+      <h2>Ask about your sales data</h2>
+      <p>Every answer shows the SQL, source and period behind it.</p>
+      <div class="sug" id="sug"></div>
+    </div>
+  </div></div>
+  <div class="bar">
+    <div class="inp">
+      <input id="q" maxlength="1000" autocomplete="off" placeholder="Ask about sales, revenue, agents, or documents..." aria-label="Question">
+      <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
+    </div>
+    <div class="hint">NEXORA can make mistakes. Check the SQL and period shown with each answer.</div>
+  </div>
+</div>
+
+<script>
+/* ===== Config (move to js/config.js later) ===== */
+const CONFIG = {
+  USE_MOCK: true,                      // false = call the FastAPI proxy
+  API_BASE_URL: 'http://localhost:8000',
+  LOGIN_URL: 'login.html',
+  USER_EMAIL: 'astiar@nexora.com'      // later: from the Supabase session
+};
+async function getToken() { return null; } // later: supabase.auth.getSession() -> access_token
+
+/* ===== API layer (move to js/api.js later) ===== */
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() :
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random()*16|0; return (c === 'x' ? r : (r&3|8)).toString(16); });
+
+function baseResp(p) {
+  return { version_contract:'1.3', status:'completed', request_id:p.request_id, session_id:p.session_id, intent:'data',
+    answer:'', key_numbers:[], table:{columns:[],rows:[]}, chart:null, sql:null, data_period:null, source:[],
+    citations:[], grounded:null, warnings:[], error:null, execution:null };
+}
+function failedResp(p, code, message) {
+  const r = baseResp(p); r.status = 'failed'; r.error = { code, message }; return r;
+}
+async function sendChat(p) {
+  if (CONFIG.USE_MOCK) return mockChat(p);
+  const token = await getToken();
+  if (!token) { location.href = CONFIG.LOGIN_URL; return null; }
+  let res;
+  try {
+    res = await fetch(CONFIG.API_BASE_URL + '/api/analyst/chat', { method:'POST',
+      headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + token }, body: JSON.stringify(p) });
+  } catch (e) { return failedResp(p, 'UPSTREAM_ERROR', 'Could not reach the server. Check the connection and try again.'); }
+  if (res.status === 401) { location.href = CONFIG.LOGIN_URL; return null; }
+  let body = null; try { body = await res.json(); } catch (e) {}
+  if (body && body.status) return body;                       // full ChatResponse (200 / 502 / 504)
+  const er = body && body.error ? body.error : { code:'UPSTREAM_ERROR', message:'Unexpected response from the server.' };
+  return failedResp(p, er.code, er.message);                  // 400 / 404 / 429 -> { error }
+}
+
+/* ===== Mock (same shape as Appendix B.1) ===== */
+const hasAr = s => /[\u0600-\u06FF]/.test(s);
+function mockChat(p) {
+  return new Promise(ok => setTimeout(() => ok(mockBuild(p)), 1300));
+}
+function mockBuild(p) {
+  const q = p.question, ar = hasAr(q), r = baseResp(p);
+  if (/delete|drop|update|احذف|امسح/i.test(q)) {
+    r.status = 'blocked'; r.intent = 'unsafe'; r.answer = 'This request was blocked: write operations are not allowed.';
+    r.error = { code:'UNSAFE_REQUEST', message:r.answer }; return r;
+  }
+  if (/fail|error|فشل/i.test(q)) return failedResp(p, 'LLM_ERROR', 'Something went wrong while preparing the answer. Please try again.');
+  if (/commission|definition|define|عمولة/i.test(q)) {
+    r.intent = 'definition'; r.grounded = true;
+    r.answer = 'MOCK: Commission is calculated on the completed sale price and paid when the deal is completed.';
+    r.citations = [{ document_id:uuid(), filename:'commission_policy.pdf', page:3 }]; return r;
+  }
+  const sql = "SELECT city, SUM(sale_price) AS revenue, COUNT(*) AS deals\nFROM analytics.v_sales\nWHERE status = 'completed'\n  AND sale_date >= '2026-04-01' AND sale_date < '2026-07-01'\nGROUP BY city\nORDER BY revenue DESC\nLIMIT 1000";
+  Object.assign(r, {
+    answer: ar ? 'تجريبي: إيراد المبيعات المكتملة في الربع الثاني 2026 كان 18.4 مليون جنيه.'
+               : 'MOCK: Total completed sales revenue in Q2 2026 was 18.4M EGP.',
+    key_numbers:[{label:'Revenue',value:18400000,unit:'EGP'},{label:'Deals',value:42},{label:'Avg deal value',value:438095,unit:'EGP'}],
+    table:{ columns:[{key:'city',label:'City',type:'string'},{key:'revenue',label:'Revenue',type:'number'},{key:'deals',label:'Deals',type:'number'}],
+      rows:[{city:'Cairo',revenue:9200000,deals:21},{city:'Giza',revenue:4600000,deals:10},{city:'New Cairo',revenue:2900000,deals:7},{city:'Alexandria',revenue:1700000,deals:4}] },
+    chart:{ type:'bar', title:'Revenue by city', x_key:'city', y_key:'revenue' },
+    sql, data_period:{ start:'2026-04-01', end_exclusive:'2026-07-01' }, source:['analytics.v_sales'],
+    warnings:['Result truncated to 1000 rows'], execution:{ duration_ms:1200, row_count:4, truncated:false } });
+  return r;
+}
+
+/* ===== Render (move to js/render.js later) – all text via textContent ===== */
+function el(t, c, x) { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+const compact = v => new Intl.NumberFormat('en', { notation:'compact', maximumFractionDigits:1 }).format(v);
+const full = v => typeof v === 'number' ? v.toLocaleString('en') : (v == null ? '' : String(v));
+function fmtDate(s) { return new Date(s + 'T00:00:00Z').toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric', timeZone:'UTC' }); }
+function periodText(dp) { // end_exclusive is shown as the day before
+  const e = new Date(dp.end_exclusive + 'T00:00:00Z'); e.setUTCDate(e.getUTCDate() - 1);
+  return fmtDate(dp.start) + ' – ' + fmtDate(e.toISOString().slice(0, 10));
+}
+const KW = 'SELECT|FROM|WHERE|GROUP BY|ORDER BY|LIMIT|AND|OR|AS|JOIN|ON|WITH|HAVING|SUM|COUNT|AVG|MIN|MAX|ROUND|DESC|ASC';
+function highlight(pre, sql) {
+  const kwTest = new RegExp('^(' + KW + ')$', 'i');
+  sql.split(new RegExp("(\\b(?:" + KW + ")\\b|'[^']*')", 'i')).forEach(tok => {
+    if (!tok) return;
+    if (kwTest.test(tok)) pre.append(el('span', 'k', tok));
+    else if (tok[0] === "'") pre.append(el('span', 's', tok));
+    else pre.append(document.createTextNode(tok));
+  });
+}
+function kpiNode(k) {
+  const d = el('div', 'kpi'); d.append(el('small', '', k.label));
+  const b = el('b', '', compact(k.value)); if (k.unit) b.append(el('i', '', k.unit)); d.append(b); return d;
+}
+function tableNode(t) {
+  const w = el('div', 'scroll'), tb = el('table'), hr = el('tr');
+  t.columns.forEach(c => hr.append(el('th', c.type === 'number' ? 'num' : '', c.label)));
+  tb.append(el('thead')).firstChild.append(hr);
+  const body = el('tbody');
+  t.rows.forEach(row => { const tr = el('tr');
+    t.columns.forEach(c => tr.append(el('td', c.type === 'number' ? 'num' : '', full(row[c.key])))); body.append(tr); });
+  tb.append(body); w.append(tb); return w;
+}
+const valueLabels = { id:'vl', afterDatasetsDraw(c) {
+  if (c.config.type !== 'bar' || c.options.indexAxis !== 'y') return;
+  const x = c.ctx; x.save(); x.font = '12px Inter,sans-serif'; x.fillStyle = '#2B473C'; x.textBaseline = 'middle';
+  c.getDatasetMeta(0).data.forEach((b, i) => x.fillText(compact(c.data.datasets[0].data[i]), b.x + 6, b.y)); x.restore(); } };
+function drawChart(canvas, r) {
+  if (!window.Chart) return;
+  const { type, x_key, y_key } = r.chart, rows = r.table.rows, pie = type === 'pie', h = type === 'bar';
+  new Chart(canvas, { type: pie ? 'doughnut' : type, plugins:[valueLabels],
+    data:{ labels: rows.map(x => String(x[x_key])), datasets:[{ data: rows.map(x => Number(x[y_key])), borderRadius:6, tension:.3,
+      borderColor:'#16A877', backgroundColor: pie ? ['#0B7A57','#16A877','#34D399','#86EFAC','#BBF7D0'] : '#19A974' }] },
+    options:{ indexAxis: h ? 'y' : 'x', responsive:true, maintainAspectRatio:false, layout:{ padding:{ right:h ? 44 : 0 } },
+      plugins:{ legend:{ display:pie }, tooltip:{ callbacks:{ label:c => ' ' + full(c.parsed.y != null && !h ? c.parsed.y : (c.parsed.x != null && h ? c.parsed.x : c.parsed)) } } },
+      scales: pie ? {} : h ? { x:{ beginAtZero:true, ticks:{ callback:v => compact(v) }, grid:{ color:'#EEF3F0' } }, y:{ grid:{ display:false } } }
+                           : { y:{ beginAtZero:true, ticks:{ callback:v => compact(v) } }, x:{ grid:{ display:false } } } } });
+}
+function renderResponse(r) {
+  const row = el('div', 'row'); row.append(el('div', 'av', 'N'));
+  const card = el('div', 'card'); row.append(card);
+  if (r.status !== 'completed') {
+    card.classList.add(r.status);
+    const m = el('div', 'stmsg'); m.append(el('b', '', r.status === 'blocked' ? 'Blocked' : 'Failed'));
+    const p = el('p', '', r.answer || (r.error && r.error.message) || 'Something went wrong. Please try again.'); p.dir = 'auto';
+    m.append(p); card.append(m); return row;
+  }
+  const a = el('p', 'answer', r.answer); a.dir = 'auto'; card.append(a);
+  if (r.key_numbers.length) { const k = el('div', 'kpis'); r.key_numbers.forEach(x => k.append(kpiNode(x))); card.append(k); }
+  if (r.table.rows.length) {
+    const pair = el('div', 'pair' + (r.chart ? '' : ' one')), p1 = el('div', 'panel');
+    p1.append(el('h4', '', r.chart ? 'Data' : 'Results'), tableNode(r.table)); pair.append(p1);
+    if (r.chart) { const p2 = el('div', 'panel'), box = el('div', 'chartbox'), cv = el('canvas');
+      box.style.height = Math.max(180, 56 + r.table.rows.length * 36) + 'px'; box.append(cv);
+      p2.append(el('h4', '', r.chart.title), box); pair.append(p2); card.append(pair); drawChart(cv, r); }
+    else card.append(pair);
+  }
+  if (r.intent === 'definition') {
+    if (r.grounded) card.append(el('span', 'badge', 'Grounded'));
+    if (r.citations.length) { const c = el('div', 'chips'); r.citations.forEach(x => c.append(el('span', 'chip cite', x.filename + ' · page ' + x.page))); card.append(c); }
+  }
+  if (r.intent === 'data' && (r.source.length || r.data_period || r.sql)) {
+    const c = el('div', 'chips');
+    if (r.source.length) c.append(el('span', 'chip', 'Source: ' + r.source.join(', ')));
+    if (r.data_period) c.append(el('span', 'chip', 'Period: ' + periodText(r.data_period)));
+    if (r.sql) c.append(el('span', 'chip ok', 'Verified read-only query'));
+    card.append(c);
+  }
+  if (r.sql) {
+    const d = el('details', 'sql'); d.open = true;
+    const s = el('summary'); s.append(el('span', '', 'SQL'));
+    const cp = el('button', 'copy', 'Copy'); cp.type = 'button';
+    cp.onclick = e => { e.preventDefault(); e.stopPropagation(); navigator.clipboard && navigator.clipboard.writeText(r.sql).then(() => { cp.textContent = 'Copied'; setTimeout(() => cp.textContent = 'Copy', 1500); }); };
+    s.append(cp); const pre = el('pre'); highlight(pre, r.sql); d.append(s, pre); card.append(d);
+  }
+  r.warnings.forEach(w => card.append(el('div', 'warn', w)));
+  return row;
+}
+
+/* ===== Page logic ===== */
+const $ = id => document.getElementById(id), feed = $('feed'), col = $('col'), input = $('q'), sendBtn = $('send');
+let sessionId = sessionStorage.getItem('nx_session') || newSession(), busy = false;
+function newSession() { const id = uuid(); sessionStorage.setItem('nx_session', id); return id; }
+$('email').textContent = CONFIG.USER_EMAIL; $('ini').textContent = CONFIG.USER_EMAIL[0].toUpperCase();
+['What was the total sales revenue in Q2 2026?', 'Revenue by city last quarter', 'ما هو إجمالي الإيراد؟', 'What is the commission policy?']
+  .forEach(t => { const b = el('button', '', t); b.type = 'button'; b.onclick = () => ask(t); $('sug').append(b); });
+const toEnd = () => { feed.scrollTop = feed.scrollHeight; };
+function setBusy(v) { busy = v; input.disabled = v; sendBtn.disabled = v; }
+async function ask(q) {
+  q = q.trim(); if (!q || busy) return;
+  setBusy(true); const w = $('welcome'); if (w) w.remove();
+  const me = el('div', 'me', q); me.dir = 'auto'; col.append(me);
+  const ty = el('div', 'typing'); ty.append(el('span'), el('span'), el('span'), el('em', '', 'Analyzing... this can take up to a minute'));
+  col.append(ty); toEnd(); input.value = '';
+  const r = await sendChat({ request_id: uuid(), session_id: sessionId, question: q, locale: hasAr(q) ? 'ar' : 'en', timezone: 'Africa/Cairo', channel: 'web' });
+  ty.remove(); if (r) col.append(renderResponse(r));
+  setBusy(false); input.focus(); toEnd();
+}
+sendBtn.onclick = () => ask(input.value);
+input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) ask(input.value); });
+$('newchat').onclick = () => { if (busy) return; sessionId = newSession(); location.reload(); };
+</script>
+</body>
+</html>
