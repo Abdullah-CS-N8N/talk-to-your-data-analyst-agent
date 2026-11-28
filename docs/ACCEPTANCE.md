@@ -2,6 +2,8 @@
 
 Verification checklist covering P2 Definition of Done (`docs/P2_PLAN.md`) and Appendix F15 items.
 
+> **Note (v1.4.2 alignment pass):** earlier "Pass" results were produced against proxy models that did not match Appendix A. After `models.py`/`mock.py` were fixed (see `docs/CHANGES_v1.4.2_alignment.md`) the automated suite must be re-run before these results are trusted.
+
 ## 1. Automated & Manual Verification Matrix
 
 | Item | Status | Result | Verification Method / Command |
