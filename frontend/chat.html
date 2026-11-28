@@ -36,7 +36,7 @@
     <div class="col" id="col">
       <div class="welcome card" id="welcome">
         <h2 id="greeting">Welcome</h2>
-        <p>Ask about your sales data or policies. Every answer shows the SQL, source, and period behind it.</p>
+        <p>Ask about your sales data or policies. Every answer includes the SQL, source, and period behind it.</p>
         <div class="sug-grid" id="sug"></div>
       </div>
     </div>
@@ -44,11 +44,11 @@
   <div class="composer-wrap">
     <button class="scroll-latest" id="scroll-latest" type="button">Scroll to latest</button>
     <div class="inp">
-      <textarea id="q" rows="1" maxlength="1000" placeholder="Ask about sales, revenue, agents, or documents... (Press / to focus)" aria-label="Question"></textarea>
+      <textarea id="q" rows="1" maxlength="1000" placeholder="Ask about sales, revenue, or policies..." aria-label="Question"></textarea>
       <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
     </div>
     <div class="composer-meta">
-      <span>NEXORA can make mistakes. Check the SQL and period shown with each answer.</span>
+      <span class="hint-text">NEXORA can make mistakes — verify the SQL and period.</span>
       <span class="char-count" id="char-count"></span>
     </div>
   </div>

@@ -273,8 +273,8 @@ summary:focus-visible {
 }
 .kpi:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); }
 .kpi.kpi-green { background: linear-gradient(135deg, rgba(18, 164, 116, 0.12), var(--surface-solid)); border-color: rgba(18, 164, 116, 0.28); }
-.kpi.kpi-purple { background: linear-gradient(135deg, rgba(109, 74, 255, 0.12), var(--surface-solid)); border-color: rgba(109, 74, 255, 0.28); }
-.kpi.kpi-amber { background: linear-gradient(135deg, rgba(217, 119, 6, 0.12), var(--surface-solid)); border-color: rgba(217, 119, 6, 0.28); }
+.kpi.kpi-purple { background: linear-gradient(135deg, rgba(13, 148, 136, 0.12), var(--surface-solid)); border-color: rgba(13, 148, 136, 0.28); }
+.kpi.kpi-amber { background: linear-gradient(135deg, rgba(11, 122, 87, 0.10), var(--surface-solid)); border-color: rgba(11, 122, 87, 0.24); }
 .kpi.kpi-teal { background: linear-gradient(135deg, rgba(20, 184, 166, 0.12), var(--surface-solid)); border-color: rgba(20, 184, 166, 0.28); }
 
 .kpi-head { display: flex; align-items: center; gap: 10px; }
@@ -285,12 +285,12 @@ summary:focus-visible {
   display: grid;
   place-items: center;
   flex: none;
-  background: rgba(18, 164, 116, 0.16);
+  background: rgba(18, 164, 116, 0.15);
   color: var(--accent-strong);
 }
-.kpi-purple .kpi-ico { background: rgba(109, 74, 255, 0.16); color: var(--purple); }
-.kpi-amber .kpi-ico { background: rgba(217, 119, 6, 0.16); color: var(--amber); }
-.kpi-teal .kpi-ico { background: rgba(20, 184, 166, 0.16); color: #0F766E; }
+.kpi-purple .kpi-ico { background: rgba(13, 148, 136, 0.15); color: #0F766E; }
+.kpi-amber .kpi-ico { background: rgba(11, 122, 87, 0.14); color: var(--accent-strong); }
+.kpi-teal .kpi-ico { background: rgba(20, 184, 166, 0.15); color: #0F766E; }
 [data-theme="dark"] .kpi-ico { color: var(--text); }
 
 .kpi-ico svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -580,7 +580,8 @@ summary:focus-visible {
 }
 .send:disabled { opacity: 0.45; cursor: not-allowed; }
 .send svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.composer-meta { max-width: 920px; margin: 6px auto 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--muted); }
+.composer-meta { max-width: 920px; margin: 8px auto 0; display: flex; justify-content: center; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); text-align: center; }
+.hint-text { flex: 1; text-align: center; }
 .char-count { font-variant-numeric: tabular-nums; }
 .scroll-latest {
   position: absolute;

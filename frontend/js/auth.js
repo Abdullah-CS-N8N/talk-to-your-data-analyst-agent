@@ -17,7 +17,7 @@ async function getToken() {
 }
 
 async function getUserEmail() {
-  if (CONFIG.USE_MOCK) return 'mock@nexora.local';
+  if (CONFIG.USE_MOCK) return 'DEPI _ N8N';
   const client = getSupabaseClient();
   if (!client) return '';
   const { data } = await client.auth.getSession();
