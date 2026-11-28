@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
 </head>
 <body>
+<div class="ambient" aria-hidden="true"></div>
 <aside class="side">
   <div class="brand"><div class="mark">N</div>Nexora</div>
   <nav class="nav">
@@ -18,7 +19,14 @@
     <a href="knowledge.html"><svg viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>Knowledge</a>
     <a href="monitoring.html" class="on"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
   </nav>
-  <div class="user"><div class="ini" id="ini">A</div><span id="email"></span><button class="signout" id="signout" type="button">Sign out</button></div>
+  <div class="side-footer">
+    <div class="user">
+      <div class="ini" id="ini">A</div>
+      <span id="email"></span>
+      <button class="side-btn" id="theme-toggle" type="button">Dark</button>
+      <button class="side-btn" id="signout" type="button">Sign out</button>
+    </div>
+  </div>
 </aside>
 <div class="main">
   <div class="feed">
@@ -28,57 +36,58 @@
           <h1>System Monitoring</h1>
           <p>Daily health, LLM cost, and recent issues across analyst queries.</p>
         </div>
-        <span class="chip">Static snapshot · Nov 27, 2026</span>
       </header>
 
       <section class="kpis" id="kpi-grid"></section>
 
       <section class="pair">
-        <div class="card">
+        <div class="card card-lift">
           <h2 class="section-title">Daily Cost (USD)</h2>
           <div class="chartbox" style="height:240px"><canvas id="cost-chart"></canvas></div>
         </div>
-        <div class="card">
+        <div class="card card-lift">
           <h2 class="section-title">Requests by Status per Day</h2>
           <div class="chartbox" style="height:240px"><canvas id="status-chart"></canvas></div>
         </div>
       </section>
 
       <section class="card">
-        <h2 class="section-title">Last 20 Issues</h2>
+        <div class="toolbar">
+          <h2 class="section-title">Last 20 Issues</h2>
+          <div class="filter-chips" id="issue-filters"></div>
+          <input class="input" id="issue-search" type="search" placeholder="Search request ID or error code..." aria-label="Search issues" style="max-width:260px">
+        </div>
         <div class="scroll">
           <table class="table">
             <thead>
               <tr>
-                <th>Time</th>
-                <th>Request ID</th>
-                <th>Status</th>
-                <th>Error Code</th>
-                <th class="num">Duration (ms)</th>
+                <th class="sortable" data-sort="time">Time</th>
+                <th class="sortable" data-sort="request_id">Request ID</th>
+                <th class="sortable" data-sort="status">Status</th>
+                <th class="sortable" data-sort="error_code">Error Code</th>
+                <th class="sortable num" data-sort="duration_ms">Duration (ms)</th>
               </tr>
             </thead>
             <tbody id="issue-rows"></tbody>
           </table>
         </div>
       </section>
+
+      <p class="sample-footer">Sample data</p>
     </div>
   </div>
 </div>
 
 <script src="js/config.js"></script>
 <script src="js/auth.js"></script>
+<script src="js/ui.js"></script>
 <script src="js/charts.js"></script>
 <script>
 requireAuth().then(ok => { if (ok) initUserSidebar(); });
+NexoraUI.initThemeToggle(document.getElementById('theme-toggle'));
 
 // Static snapshot data (no backend endpoint in P2 scope; replace with P1 ops.v_daily_health / ops.v_daily_cost snapshot).
 const STATIC_MONITORING = {
-  kpis: [
-    { label: 'Total Requests (7d)', value: '1,284', unit: '', theme: 'kpi-green' },
-    { label: 'Success Rate', value: '96.4', unit: '%', theme: 'kpi-purple' },
-    { label: 'Avg Latency', value: '1,420', unit: 'ms', theme: 'kpi-amber' },
-    { label: '7d LLM Cost', value: '$14.82', unit: '', theme: 'kpi-teal' }
-  ],
   days: ['Nov 21', 'Nov 22', 'Nov 23', 'Nov 24', 'Nov 25', 'Nov 26', 'Nov 27'],
   dailyCost: [1.85, 2.10, 1.92, 2.40, 2.15, 2.05, 2.35],
   completed: [162, 178, 170, 195, 180, 172, 181],
@@ -108,6 +117,24 @@ const STATIC_MONITORING = {
   ]
 };
 
+// Compute KPI values directly from the snapshot arrays
+const totalCompleted = STATIC_MONITORING.completed.reduce((a, b) => a + b, 0);
+const totalBlocked = STATIC_MONITORING.blocked.reduce((a, b) => a + b, 0);
+const totalFailed = STATIC_MONITORING.failed.reduce((a, b) => a + b, 0);
+const totalRequests = totalCompleted + totalBlocked + totalFailed;
+const successRate = ((totalCompleted / totalRequests) * 100).toFixed(1);
+const avgIssueLatency = Math.round(
+  STATIC_MONITORING.issues.reduce((a, r) => a + r.duration_ms, 0) / STATIC_MONITORING.issues.length
+);
+const totalCost = STATIC_MONITORING.dailyCost.reduce((a, b) => a + b, 0).toFixed(2);
+
+const COMPUTED_KPIS = [
+  { label: 'Total Requests (7d)', value: totalRequests.toLocaleString('en-US'), unit: '', theme: 'kpi-green' },
+  { label: 'Success Rate', value: successRate, unit: '%', theme: 'kpi-purple' },
+  { label: 'Avg Issue Latency', value: avgIssueLatency.toLocaleString('en-US'), unit: 'ms', theme: 'kpi-amber' },
+  { label: '7d LLM Cost', value: '$' + totalCost, unit: '', theme: 'kpi-teal' }
+];
+
 function kpiIconSvg() {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
@@ -119,7 +146,7 @@ function kpiIconSvg() {
 }
 
 const kpiGrid = document.getElementById('kpi-grid');
-STATIC_MONITORING.kpis.forEach(item => {
+COMPUTED_KPIS.forEach(item => {
   const d = document.createElement('div');
   d.className = 'kpi ' + item.theme;
   const head = document.createElement('div');
@@ -131,7 +158,9 @@ STATIC_MONITORING.kpis.forEach(item => {
   s.textContent = item.label;
   head.append(ico, s);
   const b = document.createElement('b');
-  b.textContent = item.value;
+  const numSpan = document.createElement('span');
+  NexoraUI.countUp(numSpan, item.value);
+  b.append(numSpan);
   if (item.unit) {
     const i = document.createElement('i');
     i.textContent = item.unit;
@@ -141,38 +170,126 @@ STATIC_MONITORING.kpis.forEach(item => {
   kpiGrid.append(d);
 });
 
-const STATUS_BADGE = { completed: 'badge-ok', blocked: 'badge-warn', failed: 'badge-err' };
-const issueBody = document.getElementById('issue-rows');
-STATIC_MONITORING.issues.forEach(row => {
-  const tr = document.createElement('tr');
+let filterStatus = 'all';
+let searchQuery = '';
+let sortKey = 'time';
+let sortDir = -1;
+let expandedId = null;
 
-  const tdTime = document.createElement('td');
-  tdTime.textContent = row.time;
+function renderIssues() {
+  const tbody = document.getElementById('issue-rows');
+  tbody.textContent = '';
 
-  const tdReq = document.createElement('td');
-  tdReq.className = 'mono-cell';
-  tdReq.textContent = row.request_id;
-  tdReq.setAttribute('title', row.request_id);
+  const filtered = STATIC_MONITORING.issues
+    .filter(r => filterStatus === 'all' || r.status === filterStatus)
+    .filter(r => {
+      if (!searchQuery) return true;
+      const q = searchQuery.toLowerCase();
+      return r.request_id.toLowerCase().includes(q) || r.error_code.toLowerCase().includes(q);
+    })
+    .sort((a, b) => {
+      const va = a[sortKey], vb = b[sortKey];
+      if (typeof va === 'number') return (va - vb) * sortDir;
+      return String(va).localeCompare(String(vb)) * sortDir;
+    });
 
-  const tdStatus = document.createElement('td');
-  const stBadge = document.createElement('span');
-  stBadge.className = 'badge ' + (STATUS_BADGE[row.status] || 'badge-info');
-  stBadge.textContent = row.status;
-  tdStatus.append(stBadge);
+  if (!filtered.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.textContent = 'No matching issues found.';
+    td.style.color = 'var(--muted)';
+    tr.append(td);
+    tbody.append(tr);
+    return;
+  }
 
-  const tdCode = document.createElement('td');
-  const codeChip = document.createElement('span');
-  codeChip.className = 'chip mono';
-  codeChip.textContent = row.error_code;
-  tdCode.append(codeChip);
+  filtered.forEach(row => {
+    const tr = document.createElement('tr');
+    tr.className = 'clickable';
 
-  const tdDur = document.createElement('td');
-  tdDur.className = 'num';
-  tdDur.textContent = row.duration_ms.toLocaleString('en');
+    const tdTime = document.createElement('td');
+    tdTime.textContent = row.time;
 
-  tr.append(tdTime, tdReq, tdStatus, tdCode, tdDur);
-  issueBody.append(tr);
+    const tdReq = document.createElement('td');
+    tdReq.className = 'mono-cell';
+    tdReq.textContent = row.request_id;
+    tdReq.setAttribute('title', row.request_id);
+
+    const tdStatus = document.createElement('td');
+    const st = document.createElement('span');
+    st.className = 'status-dot ' + (row.status === 'failed' ? 'status-err' : 'status-warn');
+    st.textContent = row.status;
+    tdStatus.append(st);
+
+    const tdCode = document.createElement('td');
+    const code = document.createElement('span');
+    code.className = 'err-code';
+    code.textContent = row.error_code;
+    tdCode.append(code);
+
+    const tdDur = document.createElement('td');
+    tdDur.className = 'num';
+    tdDur.textContent = row.duration_ms.toLocaleString('en-US');
+
+    tr.append(tdTime, tdReq, tdStatus, tdCode, tdDur);
+    tr.onclick = () => {
+      expandedId = expandedId === row.request_id ? null : row.request_id;
+      renderIssues();
+    };
+    tbody.append(tr);
+
+    if (expandedId === row.request_id) {
+      const dtr = document.createElement('tr');
+      dtr.className = 'detail-row';
+      const dtd = document.createElement('td');
+      dtd.colSpan = 5;
+      const wrap = document.createElement('div');
+      wrap.className = 'meta-row';
+      const idSpan = document.createElement('span');
+      idSpan.textContent = 'Request ID: ' + row.request_id;
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn';
+      copyBtn.textContent = 'Copy ID';
+      copyBtn.onclick = e => {
+        e.stopPropagation();
+        NexoraUI.copyText(row.request_id, 'Copied');
+      };
+      wrap.append(idSpan, copyBtn);
+      dtd.append(wrap);
+      dtr.append(dtd);
+      tbody.append(dtr);
+    }
+  });
+}
+
+NexoraUI.makeFilterChips(
+  document.getElementById('issue-filters'),
+  [
+    { label: 'All', value: 'all' },
+    { label: 'Failed', value: 'failed' },
+    { label: 'Blocked', value: 'blocked' }
+  ],
+  'all',
+  val => { filterStatus = val; renderIssues(); }
+);
+
+document.getElementById('issue-search').addEventListener('input', e => {
+  searchQuery = e.target.value.trim();
+  renderIssues();
 });
+
+document.querySelectorAll('th.sortable').forEach(th => {
+  th.onclick = () => {
+    const key = th.getAttribute('data-sort');
+    if (sortKey === key) sortDir *= -1;
+    else { sortKey = key; sortDir = 1; }
+    renderIssues();
+  };
+});
+
+renderIssues();
 
 if (window.NexoraCharts) {
   window.NexoraCharts.createLineChart(
