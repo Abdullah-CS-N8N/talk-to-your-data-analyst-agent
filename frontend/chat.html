@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NEXORA – Chat</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
@@ -36,7 +36,7 @@
     <div class="col" id="col">
       <div class="welcome card" id="welcome">
         <h2 id="greeting">Welcome</h2>
-        <p>Ask about your sales data or policies. Every answer shows the SQL, source, and period behind it.</p>
+        <p>Ask about your <strong>sales data</strong> or <strong>policies</strong>. Every answer includes the <strong>SQL</strong>, <strong>source</strong>, and <strong>period</strong> behind it.</p>
         <div class="sug-grid" id="sug"></div>
       </div>
     </div>
@@ -44,11 +44,11 @@
   <div class="composer-wrap">
     <button class="scroll-latest" id="scroll-latest" type="button">Scroll to latest</button>
     <div class="inp">
-      <textarea id="q" rows="1" maxlength="1000" placeholder="Ask about sales, revenue, agents, or documents... (Press / to focus)" aria-label="Question"></textarea>
+      <textarea id="q" rows="1" maxlength="1000" placeholder="Ask about sales, revenue, or policies..." aria-label="Question"></textarea>
       <button class="send" id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg></button>
     </div>
     <div class="composer-meta">
-      <span>NEXORA can make mistakes. Check the SQL and period shown with each answer.</span>
+      <span class="hint-text">NEXORA can make mistakes — verify the SQL and period.</span>
       <span class="char-count" id="char-count"></span>
     </div>
   </div>
