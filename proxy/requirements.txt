@@ -1,2 +1,5 @@
-# Python dependencies for the FastAPI proxy.
-# TODO: Implement in Step 2 of P2_PLAN.md
+fastapi
+uvicorn
+pydantic>=2.0,<3.0
+httpx
+pytest
