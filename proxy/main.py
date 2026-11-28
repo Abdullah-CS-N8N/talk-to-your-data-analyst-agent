@@ -19,6 +19,7 @@ from models import (
     InternalChatRequest,
     build_empty_failed_response,
 )
+from n8n_client import call_n8n
 from sessions import SessionNotFoundError, SessionStore, SessionStoreError
 
 app = FastAPI(title="NEXORA Proxy", version="0.1.0")
@@ -95,4 +96,5 @@ async def analyst_chat(
     if os.getenv("MOCK", "").lower() == "true":
         return get_mock_response(internal_req.request_id, internal_req.session_id)
 
-    return _error_response(503, ErrorCode.UPSTREAM_ERROR, "not implemented yet")
+    status_code, chat_resp = await call_n8n(internal_req)
+    return JSONResponse(status_code=status_code, content=chat_resp.model_dump(mode="json"))

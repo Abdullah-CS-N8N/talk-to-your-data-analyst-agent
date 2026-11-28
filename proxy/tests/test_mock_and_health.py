@@ -80,10 +80,10 @@ def test_non_mock_returns_503_placeholder(monkeypatch):
             "locale": "en",
         },
     )
-    assert res.status_code == 503
-    assert res.json() == {
-        "error": {"code": "UPSTREAM_ERROR", "message": "not implemented yet"}
-    }
+    assert res.status_code == 502
+    data = res.json()
+    assert data["status"] == "failed"
+    assert data["error"]["code"] == "UPSTREAM_ERROR"
 
 
 def test_validation_empty_question(monkeypatch):
