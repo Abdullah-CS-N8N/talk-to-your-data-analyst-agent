@@ -1,8 +1,10 @@
 """Supabase JWT verification (HS256 via SUPABASE_JWT_SECRET or asymmetric via SUPABASE_JWKS_URL)."""
 
 import os
+import ssl
 from typing import Optional
 
+import certifi
 import jwt
 from jwt import PyJWKClient
 
@@ -22,7 +24,8 @@ _jwks_url_cached: Optional[str] = None
 def _get_jwks_client(jwks_url: str) -> PyJWKClient:
     global _jwks_client, _jwks_url_cached
     if _jwks_client is None or _jwks_url_cached != jwks_url:
-        _jwks_client = PyJWKClient(jwks_url)
+        ssl_context = ssl.create_default_context(cafile=certifi.where())
+        _jwks_client = PyJWKClient(jwks_url, ssl_context=ssl_context)
         _jwks_url_cached = jwks_url
     return _jwks_client
 
