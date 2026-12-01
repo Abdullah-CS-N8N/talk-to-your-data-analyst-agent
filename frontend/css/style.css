@@ -683,3 +683,9 @@ summary:focus-visible {
   .feed, .composer-wrap { padding-inline: 14px; }
   .me { max-width: 90%; }
 }
+
+/* Sidebar chat history list */
+.chat-list{flex:1;overflow-y:auto;margin:10px 0 8px;display:flex;flex-direction:column;gap:4px;min-height:0}
+.chat-item{width:100%;text-align:left;background:transparent;border:0;color:#bcd9cc;padding:8px 12px;border-radius:10px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s}
+.chat-item:hover{background:rgba(255,255,255,.08);color:#fff}
+.chat-item.active{background:rgba(52,211,153,.16);color:#fff;font-weight:600}

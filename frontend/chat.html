@@ -20,6 +20,7 @@
     <a href="monitoring.html"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
   </nav>
   <button class="newchat" id="newchat">+ New chat</button>
+  <div class="chat-list" id="chat-list"></div>
   <div class="side-footer">
     <div class="user">
       <div class="ini" id="ini">A</div>
@@ -63,8 +64,57 @@
 <script>
 const $ = id => document.getElementById(id);
 const feed = $('feed'), col = $('col'), input = $('q'), sendBtn = $('send'), scrollBtn = $('scroll-latest'), charCount = $('char-count');
-let sessionId = sessionStorage.getItem('nx_session') || newSession(), busy = false;
-function newSession() { const id = uuid(); sessionStorage.setItem('nx_session', id); return id; }
+let sessionId = localStorage.getItem('nx_session') || newSession(), busy = false;
+function newSession() { const id = uuid(); localStorage.setItem('nx_session', id); return id; }
+function getHistory() { try { return JSON.parse(localStorage.getItem('nx_history_' + sessionId) || '[]'); } catch { return []; } }
+function getSessions() { try { return JSON.parse(localStorage.getItem('nx_sessions') || '[]'); } catch { return []; } }
+function saveSessionMeta(q) {
+  const list = getSessions();
+  const existing = list.find(s => s.id === sessionId);
+  if (existing) {
+    existing.updatedAt = Date.now();
+  } else {
+    list.unshift({ id: sessionId, title: q.slice(0, 38), updatedAt: Date.now() });
+  }
+  try { localStorage.setItem('nx_sessions', JSON.stringify(list.slice(0, 30))); } catch {}
+  renderChatList();
+}
+function renderChatList() {
+  const box = $('chat-list');
+  if (!box) return;
+  box.textContent = '';
+  getSessions().forEach(s => {
+    const btn = el('button', 'chat-item' + (s.id === sessionId ? ' active' : ''), s.title || 'New chat');
+    btn.type = 'button';
+    btn.title = s.title || '';
+    btn.onclick = () => {
+      if (busy || s.id === sessionId) return;
+      sessionId = s.id;
+      localStorage.setItem('nx_session', sessionId);
+      location.reload();
+    };
+    box.append(btn);
+  });
+}
+function saveTurn(q, r) {
+  const h = getHistory();
+  h.push({ q, r });
+  try { localStorage.setItem('nx_history_' + sessionId, JSON.stringify(h)); } catch {}
+  saveSessionMeta(q);
+}
+function restoreHistory() {
+  const h = getHistory();
+  if (!h.length) return;
+  const w = $('welcome');
+  if (w) w.remove();
+  h.forEach(item => {
+    const me = el('div', 'me', item.q);
+    me.dir = 'auto';
+    col.append(me);
+    if (item.r) col.append(renderResponse(item.r, () => ask(item.q)));
+  });
+  toEnd();
+}
 
 NexoraUI.initThemeToggle($('theme-toggle'));
 requireAuth().then(async ok => {
@@ -147,7 +197,10 @@ async function ask(q) {
   });
   sk.stop();
   sk.node.remove();
-  if (r) col.append(renderResponse(r, () => ask(q)));
+  if (r) {
+    saveTurn(q, r);
+    col.append(renderResponse(r, () => ask(q)));
+  }
   setBusy(false);
   input.focus();
   toEnd();
@@ -170,6 +223,8 @@ document.addEventListener('keydown', e => {
   }
 });
 $('newchat').onclick = () => { if (busy) return; sessionId = newSession(); location.reload(); };
+renderChatList();
+restoreHistory();
 </script>
 </body>
 </html>
