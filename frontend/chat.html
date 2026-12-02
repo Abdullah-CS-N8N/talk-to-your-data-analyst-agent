@@ -85,8 +85,8 @@ function renderChatList() {
   if (!box) return;
   box.textContent = '';
   getSessions().forEach(s => {
-    const btn = el('button', 'chat-item' + (s.id === sessionId ? ' active' : ''), s.title || 'New chat');
-    btn.type = 'button';
+    const row = el('div', 'hist-item' + (s.id === sessionId ? ' on' : ''));
+    const btn = el('span', 'hist-title', s.title || 'New chat');
     btn.title = s.title || '';
     btn.onclick = () => {
       if (busy || s.id === sessionId) return;
@@ -94,8 +94,41 @@ function renderChatList() {
       localStorage.setItem('nx_session', sessionId);
       location.reload();
     };
-    box.append(btn);
+    const del = el('button', 'hist-del', '×');
+    del.type = 'button';
+    del.setAttribute('aria-label', 'Delete chat');
+    del.onclick = e => {
+      e.stopPropagation();
+      if (busy) return;
+      const next = getSessions().filter(x => x.id !== s.id);
+      try {
+        localStorage.setItem('nx_sessions', JSON.stringify(next));
+        localStorage.removeItem('nx_history_' + s.id);
+      } catch {}
+      if (s.id === sessionId) {
+        sessionId = newSession();
+        location.reload();
+      } else {
+        renderChatList();
+      }
+    };
+    row.append(btn, del);
+    box.append(row);
   });
+}
+function appendUserMsg(q) {
+  const wrap = el('div', 'me-wrap');
+  const editBtn = el('button', 'me-edit', 'Edit');
+  editBtn.type = 'button';
+  editBtn.onclick = () => {
+    input.value = q;
+    autoGrow();
+    input.focus();
+  };
+  const me = el('div', 'me', q);
+  me.dir = 'auto';
+  wrap.append(editBtn, me);
+  col.append(wrap);
 }
 function saveTurn(q, r) {
   const h = getHistory();
@@ -179,9 +212,7 @@ async function ask(q) {
   setBusy(true);
   const w = $('welcome');
   if (w) w.remove();
-  const me = el('div', 'me', q);
-  me.dir = 'auto';
-  col.append(me);
+  appendUserMsg(q);
   const sk = makeSkeleton();
   col.append(sk.node);
   toEnd();
