@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 logger = logging.getLogger("nexora.reports")
 
-FILENAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_digest\.html$")
+FILENAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:_[A-Za-z0-9-]+)?_digest\.html$")
 MAX_HTML_BYTES = 1024 * 1024  # 1 MB
 
 

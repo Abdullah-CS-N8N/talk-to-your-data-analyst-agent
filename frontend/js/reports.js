@@ -64,6 +64,13 @@ function printHtml(html) {
   };
 }
 
+function applyReportTheme(html) {
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  if (!isDark) return html;
+  const darkCss = '<style>html,body{background:#10211B !important;color:#E8F3EE !important;} .card,table,th,td{background:#142B23 !important;color:#E8F3EE !important;border-color:#1F3A31 !important;}</style>';
+  return html.includes('</head>') ? html.replace('</head>', darkCss + '</head>') : darkCss + html;
+}
+
 function createReportItem(rep) {
   const details = document.createElement('details');
   details.className = 'card';
@@ -117,12 +124,17 @@ function createReportItem(rep) {
   details.append(summary, body);
 
   let loadedHtml = '';
+  const updateFrameTheme = () => {
+    if (loadedHtml) frame.srcdoc = applyReportTheme(loadedHtml);
+  };
+  window.addEventListener('nexora:themechange', updateFrameTheme);
+
   details.addEventListener('toggle', async () => {
     arrow.textContent = details.open ? '▴' : '▾';
     if (details.open && !loadedHtml) {
       loadedHtml = await fetchReportHtml(rep.filename);
       if (loadedHtml) {
-        frame.srcdoc = loadedHtml;
+        updateFrameTheme();
         printBtn.disabled = false;
         dlBtn.disabled = false;
         printBtn.onclick = () => printHtml(loadedHtml);
