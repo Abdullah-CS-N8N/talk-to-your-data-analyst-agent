@@ -65,7 +65,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const feed = $('feed'), col = $('col'), input = $('q'), sendBtn = $('send'), scrollBtn = $('scroll-latest'), charCount = $('char-count');
-let sessionId = localStorage.getItem('nx_session') || newSession(), busy = false;
+let sessionId = localStorage.getItem('nx_session') || newSession(), busy = false, editingWrap = null;
 function newSession() { const id = uuid(); localStorage.setItem('nx_session', id); return id; }
 function getHistory() { try { return JSON.parse(localStorage.getItem('nx_history_' + sessionId) || '[]'); } catch { return []; } }
 function getSessions() { try { return JSON.parse(localStorage.getItem('nx_sessions') || '[]'); } catch { return []; } }
@@ -121,7 +121,8 @@ function appendUserMsg(q) {
   const editBtn = el('button', 'me-edit', 'Edit');
   editBtn.type = 'button';
   editBtn.onclick = () => {
-    input.value = q;
+    editingWrap = wrap;
+    input.value = wrap.querySelector('.me').textContent;
     autoGrow();
     input.focus();
   };
@@ -129,6 +130,7 @@ function appendUserMsg(q) {
   me.dir = 'auto';
   wrap.append(editBtn, me);
   col.append(wrap);
+  return wrap;
 }
 function saveTurn(q, r) {
   const h = getHistory();
@@ -210,9 +212,21 @@ async function ask(q) {
   setBusy(true);
   const w = $('welcome');
   if (w) w.remove();
-  appendUserMsg(q);
+
+  const targetWrap = editingWrap;
+  editingWrap = null;
+  let oldResp = null;
+  if (targetWrap) {
+    targetWrap.querySelector('.me').textContent = q;
+    oldResp = targetWrap.nextElementSibling;
+    if (oldResp) oldResp.remove();
+  } else {
+    appendUserMsg(q);
+  }
+
   const sk = makeSkeleton();
-  col.append(sk.node);
+  if (targetWrap) targetWrap.after(sk.node);
+  else col.append(sk.node);
   toEnd();
   input.value = '';
   autoGrow();
@@ -226,10 +240,12 @@ async function ask(q) {
     channel: 'web'
   });
   sk.stop();
-  sk.node.remove();
   if (r) {
     saveTurn(q, r);
-    col.append(renderResponse(r, () => ask(q)));
+    const respNode = renderResponse(r, () => ask(q));
+    sk.node.replaceWith(respNode);
+  } else {
+    sk.node.remove();
   }
   setBusy(false);
   input.focus();
