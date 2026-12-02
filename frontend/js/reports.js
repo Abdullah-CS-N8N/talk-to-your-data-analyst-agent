@@ -1,16 +1,10 @@
-// Weekly reports page logic (list, preview in sandboxed iframe, download, print).
+// Weekly reports page logic (accordion list, lazy-loaded sandboxed iframe, download, print).
 requireAuth().then(ok => { if (ok) initUserSidebar(); });
 NexoraUI.initThemeToggle(document.getElementById('theme-toggle'));
 
-const listEl = document.getElementById('report-list');
-const frameEl = document.getElementById('report-frame');
+const containerEl = document.getElementById('report-accordion');
 const emptyEl = document.getElementById('report-empty');
 const refreshBtn = document.getElementById('refresh-btn');
-const downloadBtn = document.getElementById('download-btn');
-const printBtn = document.getElementById('print-btn');
-
-let currentFilename = '';
-let currentHtml = '';
 
 const MOCK_REPORT_HTML = [
   '<!DOCTYPE html><html><head><meta charset="utf-8">',
@@ -56,55 +50,103 @@ async function fetchReportHtml(filename) {
   }
 }
 
-async function selectReport(filename) {
-  currentFilename = filename;
-  currentHtml = await fetchReportHtml(filename);
-  if (!currentHtml) return;
-  frameEl.srcdoc = currentHtml;
-  frameEl.style.display = 'block';
-  emptyEl.style.display = 'none';
-  downloadBtn.disabled = false;
-  printBtn.disabled = false;
+function printHtml(html) {
+  const blobUrl = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+  const w = window.open(blobUrl, '_blank');
+  if (!w) {
+    NexoraUI.toast('Allow pop-ups to print');
+    return;
+  }
+  w.onload = () => {
+    w.focus();
+    w.print();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+  };
+}
+
+function createReportItem(rep) {
+  const details = document.createElement('details');
+  details.className = 'card';
+  details.style.padding = '0';
+  details.style.overflow = 'hidden';
+
+  const summary = document.createElement('summary');
+  summary.style.cssText = 'padding:16px 20px;cursor:pointer;display:flex;align-items:center;justify-content:space-between;font-weight:600;list-style:none;color:var(--text)';
+
+  const left = document.createElement('div');
+  left.style.cssText = 'display:flex;align-items:center;gap:10px';
+  const title = document.createElement('span');
+  title.textContent = rep.date + ' Weekly Digest';
+  const fileChip = document.createElement('span');
+  fileChip.className = 'chip mono';
+  fileChip.textContent = rep.filename;
+  left.append(title, fileChip);
+
+  const arrow = document.createElement('span');
+  arrow.textContent = '▾';
+  arrow.style.cssText = 'font-size:16px;color:var(--muted)';
+  summary.append(left, arrow);
+
+  const body = document.createElement('div');
+  body.style.cssText = 'padding:0 20px 20px;display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--border)';
+
+  const actions = document.createElement('div');
+  actions.className = 'actions-row';
+  actions.style.cssText = 'border-top:0;padding-top:12px';
+
+  const printBtn = document.createElement('button');
+  printBtn.type = 'button';
+  printBtn.className = 'btn btn-sm';
+  printBtn.textContent = 'Print / Save as PDF';
+  printBtn.disabled = true;
+
+  const dlBtn = document.createElement('button');
+  dlBtn.type = 'button';
+  dlBtn.className = 'btn btn-sm';
+  dlBtn.textContent = 'Download HTML';
+  dlBtn.disabled = true;
+
+  actions.append(printBtn, dlBtn);
+
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', '');
+  frame.setAttribute('title', rep.filename);
+  frame.style.cssText = 'width:100%;height:620px;border:1px solid var(--border);border-radius:var(--radius-control);background:#ffffff';
+
+  body.append(actions, frame);
+  details.append(summary, body);
+
+  let loadedHtml = '';
+  details.addEventListener('toggle', async () => {
+    arrow.textContent = details.open ? '▴' : '▾';
+    if (details.open && !loadedHtml) {
+      loadedHtml = await fetchReportHtml(rep.filename);
+      if (loadedHtml) {
+        frame.srcdoc = loadedHtml;
+        printBtn.disabled = false;
+        dlBtn.disabled = false;
+        printBtn.onclick = () => printHtml(loadedHtml);
+        dlBtn.onclick = () => NexoraUI.downloadBlob(new Blob([loadedHtml], { type: 'text/html' }), rep.filename);
+      }
+    }
+  });
+
+  return details;
 }
 
 async function loadReports() {
   refreshBtn.disabled = true;
   const reports = await fetchReportList();
   refreshBtn.disabled = false;
-  listEl.textContent = '';
+  containerEl.textContent = '';
 
   if (!reports.length) {
-    frameEl.style.display = 'none';
     emptyEl.style.display = 'block';
-    downloadBtn.disabled = true;
-    printBtn.disabled = true;
     return;
   }
-
-  NexoraUI.makeFilterChips(
-    listEl,
-    reports.map(r => ({ label: r.date + ' Digest', value: r.filename })),
-    reports[0].filename,
-    filename => selectReport(filename)
-  );
-  await selectReport(reports[0].filename);
+  emptyEl.style.display = 'none';
+  reports.forEach(rep => containerEl.append(createReportItem(rep)));
 }
 
 refreshBtn.onclick = loadReports;
-downloadBtn.onclick = () => {
-  if (!currentHtml) return;
-  NexoraUI.downloadBlob(new Blob([currentHtml], { type: 'text/html' }), currentFilename || 'digest.html');
-};
-printBtn.onclick = () => {
-  if (!currentHtml) return;
-  const w = window.open('', '_blank', 'noopener,noreferrer');
-  if (w) {
-    w.document.open();
-    w.document.write(currentHtml);
-    w.document.close();
-    w.focus();
-    w.print();
-  }
-};
-
 loadReports();
