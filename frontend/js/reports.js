@@ -67,7 +67,7 @@ function printHtml(html) {
 function applyReportTheme(html) {
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   if (!isDark) return html;
-  const darkCss = '<style>html,body{background:#10211B !important;color:#E8F3EE !important;} h1,h2,h3,h4,p,span,strong,small,li,div,section,summary,details{color:#E8F3EE !important;} .card,.summary,.kpi,table,th,td,summary{background:#142B23 !important;border-color:#1F3A31 !important;}</style>';
+  const darkCss = '<style>html,body,div,section,article,aside,header,footer,main,table,th,td,ul,ol,pre,blockquote,summary,details{background:#10211B !important;background-image:none !important;color:#E8F3EE !important;border-color:#1F3A31 !important;} .card,.kpi,th{background:#142B23 !important;} h1,h2,h3,h4,p,span,strong,small,li,a{color:#E8F3EE !important;}</style>';
   return html.includes('</head>') ? html.replace('</head>', darkCss + '</head>') : darkCss + html;
 }
 
