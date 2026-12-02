@@ -215,7 +215,7 @@ async function ask(q) {
 
   const targetWrap = editingWrap;
   editingWrap = null;
-  let oldResp = null;
+  const editIdx = targetWrap ? Array.from(col.querySelectorAll('.me-wrap')).indexOf(targetWrap) : -1;
   if (targetWrap) {
     targetWrap.querySelector('.me').textContent = q;
     while (targetWrap.nextElementSibling) {
@@ -242,6 +242,12 @@ async function ask(q) {
   });
   sk.stop();
   if (r) {
+    if (editIdx >= 0) {
+      try {
+        const trimmed = getHistory().slice(0, editIdx);
+        localStorage.setItem('nx_history_' + sessionId, JSON.stringify(trimmed));
+      } catch {}
+    }
     saveTurn(q, r);
     const respNode = renderResponse(r, () => ask(q));
     sk.node.replaceWith(respNode);
