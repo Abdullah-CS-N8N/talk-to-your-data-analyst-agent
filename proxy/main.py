@@ -70,7 +70,11 @@ session_store = SessionStore()
 rate_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
 
 allowed_origin = os.getenv("ALLOWED_ORIGIN", "").strip()
-allow_origins = [allowed_origin] if allowed_origin else []
+allow_origins = [o.strip() for o in allowed_origin.split(",") if o.strip()] if allowed_origin else []
+if "http://localhost:5500" in allow_origins and "http://127.0.0.1:5500" not in allow_origins:
+    allow_origins.append("http://127.0.0.1:5500")
+elif "http://127.0.0.1:5500" in allow_origins and "http://localhost:5500" not in allow_origins:
+    allow_origins.append("http://localhost:5500")
 
 app.add_middleware(
     CORSMiddleware,
