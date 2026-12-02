@@ -73,7 +73,12 @@ const printBtn = document.getElementById('print-btn');
 let currentFilename = '';
 let currentHtml = '';
 
-const MOCK_REPORT_HTML = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Inter,sans-serif;margin:28px;color:#0F2A22;background:#F5FAF7}h1{color:#0B7A57;margin-bottom:4px}.card{background:#fff;border:1px solid #DCE9E2;border-radius:14px;padding:18px;margin-top:16px}</style></head><body><h1>NEXORA Weekly Digest</h1><p>Sample mock report (2026-11-27_digest.html)</p><div class="card"><strong>Total Revenue:</strong> 18.4M EGP across 42 completed deals.</div></body></html>`;
+const MOCK_REPORT_HTML = [
+  '<!DOCTYPE html><html><head><meta charset="utf-8">',
+  '<style>body{font-family:Inter,sans-serif;margin:28px;color:#0F2A22;background:#F5FAF7}h1{color:#0B7A57;margin-bottom:4px}.card{background:#fff;border:1px solid #DCE9E2;border-radius:14px;padding:18px;margin-top:16px}</style>',
+  '</head><body><h1>NEXORA Weekly Digest</h1><p>Sample mock report (2026-11-27_digest.html)</p>',
+  '<div class="card"><strong>Total Revenue:</strong> 18.4M EGP across 42 completed deals.</div></body></html>'
+].join('');
 
 async function fetchReportList() {
   if (CONFIG.USE_MOCK) {
