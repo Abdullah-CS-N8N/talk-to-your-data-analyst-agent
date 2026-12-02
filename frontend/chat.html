@@ -218,8 +218,9 @@ async function ask(q) {
   let oldResp = null;
   if (targetWrap) {
     targetWrap.querySelector('.me').textContent = q;
-    oldResp = targetWrap.nextElementSibling;
-    if (oldResp) oldResp.remove();
+    while (targetWrap.nextElementSibling) {
+      targetWrap.nextElementSibling.remove();
+    }
   } else {
     appendUserMsg(q);
   }
