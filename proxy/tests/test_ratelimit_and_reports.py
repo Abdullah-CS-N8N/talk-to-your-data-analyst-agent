@@ -181,3 +181,43 @@ def test_startup_validation_fails_when_reports_bucket_missing(monkeypatch):
 
     with pytest.raises(RuntimeError, match="REPORTS_BUCKET"):
         main.validate_startup_env()
+
+
+@pytest.mark.anyio
+async def test_list_reports_and_fetch_html(monkeypatch):
+    monkeypatch.setenv("REPORTS_BUCKET", "nexora-reports")
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-secret")
+
+    import reports
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/storage/v1/object/list/nexora-reports":
+            return httpx.Response(
+                200,
+                json=[
+                    {"name": "2026-11-20_digest.html"},
+                    {"name": "2026-11-27_digest.html"},
+                    {"name": "ignore-me.txt"},
+                ],
+            )
+        if request.method == "GET" and request.url.path == "/storage/v1/object/nexora-reports/2026-11-27_digest.html":
+            return httpx.Response(200, text="<h1>Weekly Digest</h1>")
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    items = await reports.list_reports(transport=transport)
+    assert items == [
+        {"filename": "2026-11-27_digest.html", "date": "2026-11-27"},
+        {"filename": "2026-11-20_digest.html", "date": "2026-11-20"},
+    ]
+
+    html = await reports.get_report_html("2026-11-27_digest.html", transport=transport)
+    assert html == "<h1>Weekly Digest</h1>"
+
+    with pytest.raises(reports.ReportValidationError):
+        await reports.get_report_html("../evil.html", transport=transport)
+
+    with pytest.raises(reports.ReportNotFoundError):
+        await reports.get_report_html("2026-01-01_digest.html", transport=transport)
+

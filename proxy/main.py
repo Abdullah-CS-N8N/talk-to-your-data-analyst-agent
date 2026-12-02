@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from auth import AuthError, verify_bearer_token
 from mock import get_mock_response
@@ -24,9 +24,12 @@ from n8n_client import call_n8n
 from ratelimit import RateLimitExceededError, SlidingWindowRateLimiter
 from reports import (
     ReportAuthError,
+    ReportNotFoundError,
     ReportRequest,
     ReportStorageError,
     ReportValidationError,
+    get_report_html,
+    list_reports,
     upload_report,
     verify_webhook_secret,
 )
@@ -175,3 +178,27 @@ async def internal_reports(
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, "Failed to persist report to storage.")
 
     return JSONResponse(status_code=201, content={"path": path})
+
+
+@app.get("/api/reports")
+async def get_reports(user_id: str = Depends(get_current_user)):
+    """List weekly digest reports from private Supabase Storage."""
+    try:
+        items = await list_reports()
+    except ReportStorageError:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, "Failed to list reports from storage.")
+    return {"reports": items}
+
+
+@app.get("/api/reports/{filename}")
+async def get_report_content(filename: str, user_id: str = Depends(get_current_user)):
+    """Fetch HTML content of a specific weekly digest report."""
+    try:
+        html = await get_report_html(filename)
+    except ReportValidationError as exc:
+        return _error_response(400, ErrorCode.VALIDATION_ERROR, exc.message)
+    except ReportNotFoundError:
+        return _error_response(404, ErrorCode.NOT_FOUND, "Report not found.")
+    except ReportStorageError:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, "Failed to fetch report from storage.")
+    return HTMLResponse(content=html, status_code=200)
