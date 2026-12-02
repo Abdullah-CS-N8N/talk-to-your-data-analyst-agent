@@ -18,6 +18,7 @@
     <a href="chat.html" class="on"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chat</a>
     <a href="knowledge.html"><svg viewBox="0 0 24 24"><path d="M2 5h7a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H2zM22 5h-7a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h8z"/></svg>Knowledge</a>
     <a href="monitoring.html"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Monitoring</a>
+    <a href="reports.html"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>Reports</a>
   </nav>
   <button class="newchat" id="newchat">+ New chat</button>
   <div class="chat-list" id="chat-list"></div>
@@ -64,7 +65,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const feed = $('feed'), col = $('col'), input = $('q'), sendBtn = $('send'), scrollBtn = $('scroll-latest'), charCount = $('char-count');
-let sessionId = localStorage.getItem('nx_session') || newSession(), busy = false;
+let sessionId = localStorage.getItem('nx_session') || newSession(), busy = false, editingWrap = null;
 function newSession() { const id = uuid(); localStorage.setItem('nx_session', id); return id; }
 function getHistory() { try { return JSON.parse(localStorage.getItem('nx_history_' + sessionId) || '[]'); } catch { return []; } }
 function getSessions() { try { return JSON.parse(localStorage.getItem('nx_sessions') || '[]'); } catch { return []; } }
@@ -84,8 +85,8 @@ function renderChatList() {
   if (!box) return;
   box.textContent = '';
   getSessions().forEach(s => {
-    const btn = el('button', 'chat-item' + (s.id === sessionId ? ' active' : ''), s.title || 'New chat');
-    btn.type = 'button';
+    const row = el('div', 'hist-item' + (s.id === sessionId ? ' on' : ''));
+    const btn = el('span', 'hist-title', s.title || 'New chat');
     btn.title = s.title || '';
     btn.onclick = () => {
       if (busy || s.id === sessionId) return;
@@ -93,8 +94,43 @@ function renderChatList() {
       localStorage.setItem('nx_session', sessionId);
       location.reload();
     };
-    box.append(btn);
+    const del = el('button', 'hist-del', '×');
+    del.type = 'button';
+    del.setAttribute('aria-label', 'Delete chat');
+    del.onclick = e => {
+      e.stopPropagation();
+      if (busy) return;
+      const next = getSessions().filter(x => x.id !== s.id);
+      try {
+        localStorage.setItem('nx_sessions', JSON.stringify(next));
+        localStorage.removeItem('nx_history_' + s.id);
+      } catch {}
+      if (s.id === sessionId) {
+        sessionId = newSession();
+        location.reload();
+      } else {
+        renderChatList();
+      }
+    };
+    row.append(btn, del);
+    box.append(row);
   });
+}
+function appendUserMsg(q) {
+  const wrap = el('div', 'me-wrap');
+  const editBtn = el('button', 'me-edit', 'Edit');
+  editBtn.type = 'button';
+  editBtn.onclick = () => {
+    editingWrap = wrap;
+    input.value = wrap.querySelector('.me').textContent;
+    autoGrow();
+    input.focus();
+  };
+  const me = el('div', 'me', q);
+  me.dir = 'auto';
+  wrap.append(editBtn, me);
+  col.append(wrap);
+  return wrap;
 }
 function saveTurn(q, r) {
   const h = getHistory();
@@ -108,9 +144,7 @@ function restoreHistory() {
   const w = $('welcome');
   if (w) w.remove();
   h.forEach(item => {
-    const me = el('div', 'me', item.q);
-    me.dir = 'auto';
-    col.append(me);
+    appendUserMsg(item.q);
     if (item.r) col.append(renderResponse(item.r, () => ask(item.q)));
   });
   toEnd();
@@ -178,11 +212,22 @@ async function ask(q) {
   setBusy(true);
   const w = $('welcome');
   if (w) w.remove();
-  const me = el('div', 'me', q);
-  me.dir = 'auto';
-  col.append(me);
+
+  const targetWrap = editingWrap;
+  editingWrap = null;
+  const editIdx = targetWrap ? Array.from(col.querySelectorAll('.me-wrap')).indexOf(targetWrap) : -1;
+  if (targetWrap) {
+    targetWrap.querySelector('.me').textContent = q;
+    while (targetWrap.nextElementSibling) {
+      targetWrap.nextElementSibling.remove();
+    }
+  } else {
+    appendUserMsg(q);
+  }
+
   const sk = makeSkeleton();
-  col.append(sk.node);
+  if (targetWrap) targetWrap.after(sk.node);
+  else col.append(sk.node);
   toEnd();
   input.value = '';
   autoGrow();
@@ -196,10 +241,18 @@ async function ask(q) {
     channel: 'web'
   });
   sk.stop();
-  sk.node.remove();
   if (r) {
+    if (editIdx >= 0) {
+      try {
+        const trimmed = getHistory().slice(0, editIdx);
+        localStorage.setItem('nx_history_' + sessionId, JSON.stringify(trimmed));
+      } catch {}
+    }
     saveTurn(q, r);
-    col.append(renderResponse(r, () => ask(q)));
+    const respNode = renderResponse(r, () => ask(q));
+    sk.node.replaceWith(respNode);
+  } else {
+    sk.node.remove();
   }
   setBusy(false);
   input.focus();
