@@ -72,7 +72,9 @@ function tableNode(t) {
   const tb = el('table', 'table');
   const hr = el('tr');
   t.columns.forEach(c => hr.append(el('th', c.type === 'number' ? 'num' : '', c.label)));
-  tb.append(el('thead')).firstChild.append(hr);
+  const thead = el('thead');
+  thead.append(hr);
+  tb.append(thead);
   const body = el('tbody');
   t.rows.forEach(row => {
     const tr = el('tr');
