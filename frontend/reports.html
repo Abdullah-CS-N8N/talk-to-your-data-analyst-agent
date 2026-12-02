@@ -81,25 +81,35 @@ async function fetchReportList() {
   }
   const token = await getToken();
   if (!token) { location.href = 'login.html'; return []; }
-  const res = await fetch(CONFIG.API_BASE_URL + '/api/reports', {
-    headers: { 'Authorization': 'Bearer ' + token }
-  });
-  if (res.status === 401) { location.href = 'login.html'; return []; }
-  if (!res.ok) { NexoraUI.toast('Failed to load reports'); return []; }
-  const data = await res.json();
-  return data.reports || [];
+  try {
+    const res = await fetch(CONFIG.API_BASE_URL + '/api/reports', {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (res.status === 401) { location.href = 'login.html'; return []; }
+    if (!res.ok) { NexoraUI.toast('Failed to load reports'); return []; }
+    const data = await res.json();
+    return data.reports || [];
+  } catch (e) {
+    NexoraUI.toast('Could not reach proxy server');
+    return [];
+  }
 }
 
 async function fetchReportHtml(filename) {
   if (CONFIG.USE_MOCK) return MOCK_REPORT_HTML;
   const token = await getToken();
   if (!token) { location.href = 'login.html'; return ''; }
-  const res = await fetch(CONFIG.API_BASE_URL + '/api/reports/' + encodeURIComponent(filename), {
-    headers: { 'Authorization': 'Bearer ' + token }
-  });
-  if (res.status === 401) { location.href = 'login.html'; return ''; }
-  if (!res.ok) { NexoraUI.toast('Failed to load report'); return ''; }
-  return await res.text();
+  try {
+    const res = await fetch(CONFIG.API_BASE_URL + '/api/reports/' + encodeURIComponent(filename), {
+      headers: { 'Authorization': 'Bearer ' + token }
+    });
+    if (res.status === 401) { location.href = 'login.html'; return ''; }
+    if (!res.ok) { NexoraUI.toast('Failed to load report'); return ''; }
+    return await res.text();
+  } catch (e) {
+    NexoraUI.toast('Could not reach proxy server');
+    return '';
+  }
 }
 
 async function selectReport(filename) {
