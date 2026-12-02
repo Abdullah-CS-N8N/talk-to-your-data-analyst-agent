@@ -142,9 +142,7 @@ function restoreHistory() {
   const w = $('welcome');
   if (w) w.remove();
   h.forEach(item => {
-    const me = el('div', 'me', item.q);
-    me.dir = 'auto';
-    col.append(me);
+    appendUserMsg(item.q);
     if (item.r) col.append(renderResponse(item.r, () => ask(item.q)));
   });
   toEnd();
