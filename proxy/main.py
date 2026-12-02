@@ -79,6 +79,7 @@ elif "http://127.0.0.1:5500" in allow_origins and "http://localhost:5500" not in
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
 )
