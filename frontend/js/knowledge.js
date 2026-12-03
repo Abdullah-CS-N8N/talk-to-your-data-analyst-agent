@@ -126,11 +126,15 @@ function renderDocs() {
           det.append(s);
         });
       if (doc.id && !CONFIG.USE_MOCK) {
+        const actionsRow = document.createElement('div');
+        actionsRow.style.display = 'flex';
+        actionsRow.style.gap = '8px';
+        actionsRow.style.marginTop = '6px';
+        actionsRow.style.alignItems = 'center';
+
         const openBtn = document.createElement('button');
         openBtn.type = 'button';
         openBtn.className = 'btn btn-sm';
-        openBtn.style.marginTop = '6px';
-        openBtn.style.alignSelf = 'flex-start';
         openBtn.textContent = 'Open PDF';
         openBtn.onclick = async e => {
           e.stopPropagation();
@@ -147,7 +151,44 @@ function renderDocs() {
             NexoraUI.toast('Could not reach proxy server');
           }
         };
-        det.append(openBtn);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'btn btn-sm btn-secondary';
+        delBtn.style.color = '#f87171';
+        delBtn.style.borderColor = 'rgba(248, 113, 113, 0.35)';
+        delBtn.textContent = 'Delete';
+        delBtn.onclick = async e => {
+          e.stopPropagation();
+          if (!window.confirm('Delete "' + (doc.filename || 'this document') + '" permanently?')) return;
+          const token = await getToken();
+          if (!token) { location.href = 'login.html'; return; }
+          delBtn.disabled = true;
+          delBtn.textContent = 'Deleting...';
+          try {
+            const res = await fetch(CONFIG.API_BASE_URL + '/api/knowledge/documents/' + encodeURIComponent(doc.id), {
+              method: 'DELETE',
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            const body = await res.json().catch(() => ({}));
+            if (res.ok) {
+              NexoraUI.toast('Document deleted');
+              if (expandedDoc === doc.filename) expandedDoc = null;
+              await loadDocs();
+            } else {
+              NexoraUI.toast((body.error && body.error.message) || 'Failed to delete document');
+              delBtn.disabled = false;
+              delBtn.textContent = 'Delete';
+            }
+          } catch {
+            NexoraUI.toast('Could not reach proxy server');
+            delBtn.disabled = false;
+            delBtn.textContent = 'Delete';
+          }
+        };
+
+        actionsRow.append(openBtn, delBtn);
+        det.append(actionsRow);
       }
       card.append(det);
     }

@@ -12,8 +12,10 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from auth import AuthError, verify_bearer_token
 from knowledge import (
     KnowledgeDuplicateError,
+    KnowledgeNotFoundError,
     KnowledgeUpstreamError,
     KnowledgeValidationError,
+    delete_document,
     get_document_signed_url,
     list_documents,
     upload_knowledge_pdf,
@@ -88,7 +90,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -253,3 +255,15 @@ async def view_knowledge_document(doc_id: str, user_id: str = Depends(get_curren
     except KnowledgeUpstreamError as exc:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
     return {"url": url}
+
+
+@app.delete("/api/knowledge/documents/{doc_id}")
+async def delete_knowledge_document(doc_id: str, user_id: str = Depends(get_current_user)):
+    """Delete a document from Supabase Storage and public.documents."""
+    try:
+        result = await delete_document(doc_id)
+    except KnowledgeNotFoundError as exc:
+        return _error_response(404, ErrorCode.VALIDATION_ERROR, exc.message)
+    except KnowledgeUpstreamError as exc:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
+    return result
