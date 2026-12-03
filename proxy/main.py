@@ -21,6 +21,7 @@ from knowledge import (
     upload_knowledge_pdf,
 )
 from mock import get_mock_response
+from monitoring import MonitoringUpstreamError, get_monitoring_snapshot
 from models import (
     ChatRequest,
     ChatResponse,
@@ -267,3 +268,12 @@ async def delete_knowledge_document(doc_id: str, user_id: str = Depends(get_curr
     except KnowledgeUpstreamError as exc:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
     return result
+
+
+@app.get("/api/monitoring")
+async def get_monitoring(user_id: str = Depends(get_current_user)):
+    """Return 7-day monitoring metrics aggregated from public.audit_log."""
+    try:
+        return await get_monitoring_snapshot()
+    except MonitoringUpstreamError as exc:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
