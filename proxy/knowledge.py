@@ -164,7 +164,7 @@ async def upload_knowledge_pdf(
             },
         )
         if wf_res.status_code >= 400:
-            logger.error("WF-6 webhook failed: status=%s", wf_res.status_code)
+            logger.error("WF-6 webhook failed: status=%s body=%s", wf_res.status_code, wf_res.text)
             raise KnowledgeUpstreamError("Failed to trigger document indexing.")
 
     return doc
