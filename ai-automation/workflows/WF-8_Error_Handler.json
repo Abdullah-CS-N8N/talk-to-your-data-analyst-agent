@@ -1,0 +1,426 @@
+{
+  "name": "NEXORA - WF-8 Error Handler",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "# NEXORA — WF-8: Error Handler\n\n- Trigger: Error Trigger when a linked workflow fails, plus an hourly schedule.\n- Logs each error and escalates when the escalation rule is met; the hourly branch checks failure-rate and daily-cost thresholds.\n- Logs: workflow_error, escalated and threshold alert rows in the audit log.",
+        "height": 230,
+        "width": 640,
+        "color": "#1e293b"
+      },
+      "id": "2ee01ab5-cc3c-4c6c-a2b3-629ee4146243",
+      "name": "Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1226,
+        186
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 01 | Error intake\nError Trigger receives the failed execution and builds a sanitized error event.",
+        "height": 298,
+        "width": 496,
+        "color": "#1e3a8a"
+      },
+      "id": "8163bf62-6734-4493-9f29-38dda1f421e7",
+      "name": "Zone 01 - Error intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1226,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 02 | Log error\nInsert the workflow_error row into the audit log.",
+        "height": 298,
+        "width": 240,
+        "color": "#14532d"
+      },
+      "id": "b135468b-d301-4d04-8319-792f719968d6",
+      "name": "Zone 02 - Log error",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1738,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## R1 | Escalation check\nIf the session hit the escalation rule, an escalated row is written.",
+        "height": 298,
+        "width": 1008,
+        "color": "#78350f"
+      },
+      "id": "8c45946b-8ede-4a6e-a7d4-216d334fc636",
+      "name": "Zone R1 - Escalation check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2010,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## S1 | Hourly threshold check\nEvery hour, check failure-rate and daily-cost thresholds and record alerts.",
+        "height": 298,
+        "width": 976,
+        "color": "#134e4a"
+      },
+      "id": "900e7d26-4262-425c-9baa-6a10eacab286",
+      "name": "Zone S1 - Hourly threshold check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1226,
+        912
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "2d27e5a1-8b93-4f23-b236-94663de9ebf2",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        1296,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const mask=s=>String(s??'')\n  .replace(/Bearer\\s+[A-Za-z0-9._~+\\/=-]+/gi,'Bearer [masked]')\n  .replace(/\\b(?:postgres(?:ql)?|mysql|redis|https?):\\/\\/[^\\s'\"]*:[^\\s'\"@]*@[^\\s'\"]+/gi,'[masked-url]')\n  .replace(/\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}/g,'[masked-jwt]')\n  .replace(/\\b(?:sk|gsk|xox[abprs]|AIza|ghp|sbp|sb_secret)[-_A-Za-z0-9]{12,}/g,'[masked-key]')\n  .replace(/\\b(api[_-]?key|apikey|token|secret|password|passwd|authorization)\\s*[:=]\\s*\\S+/gi,'$1=[masked]')\n  .replace(/[\\w.+-]+@[\\w-]+\\.[\\w.-]+/g,'[email]')\n  .replace(/\\+?\\d[\\d\\s().-]{8,}\\d/g,'[phone]')\n  .replace(/\\b[A-Za-z0-9+\\/_-]{32,}={0,2}/g,'[masked]');\nconst slack=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst uuid=()=>'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&0x3|0x8)).toString(16);});\nconst e=$input.first().json||{};\nconst wf=e.workflow||{}, ex=e.execution||{};\n/* Never forward stack traces, credentials or raw payloads: message only, masked and truncated (4.5, 11.2). */\nreturn [{json:{audit_id:uuid(),request_id:uuid(),\n  workflow_name:String(wf.name||'unknown workflow').slice(0,120),\n  execution_id:String(ex.id??'unknown').slice(0,60),\n  last_node:String(ex.lastNodeExecuted||'unknown').slice(0,120),\n  safe_message:mask(ex.error&&ex.error.message||'Unknown error').slice(0,200),\n  error_code:null /* audit_log.error_code is a closed list (A.1/A.3); the event_type already says workflow_error */}}];"
+      },
+      "id": "99a8968a-935e-4dc8-aba6-3b82f8e8049f",
+      "name": "Build Error Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1552,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO audit_log\n  (id, request_id, session_id, channel, event_type, actor, status, error_code, workflow_name, execution_id)\nVALUES\n  ($1::uuid, $2::uuid, NULL, 'system', $3, 'system', $4, $5, $6, $7);",
+        "options": {
+          "queryReplacement": "={{ [ $json.audit_id, $json.request_id, 'workflow_error', 'failed', $json.error_code, $json.workflow_name, $json.execution_id ] }}"
+        }
+      },
+      "id": "71c12055-b0ed-4853-a3b7-89992c47bc0f",
+      "name": "Insert workflow_error",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1808,
+        624
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Audit"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT should_escalate AS escalate FROM ops.should_escalate(NULL::uuid, $1);",
+        "options": {
+          "queryReplacement": "={{ [ $('Build Error Event').first().json.workflow_name ] }}"
+        }
+      },
+      "id": "042f22a5-e6e5-4a69-9562-385d1c5dddd1",
+      "name": "Check Escalation",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2080,
+        624
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Audit"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "2b0c44b6-03d4-5c1b-9d69-3636602e5059",
+              "leftValue": "={{ $json.escalate === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "92ba6ec3-0465-418b-8eec-70e21abc4295",
+      "name": "Escalate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2336,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst e = $('Build Error Event').first().json;\n\nconst uuid = () =>\n  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const r = Math.random() * 16 | 0;\n    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);\n  });\n\nreturn [{\n  json: {\n    ...e,\n    audit_id: uuid(),\n    event_type: 'escalated',\n    status: 'escalated'\n  }\n}];\n"
+      },
+      "id": "cb503c95-7064-438d-9810-07d7f693b8d5",
+      "name": "Build Escalation Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO audit_log\n  (id, request_id, session_id, channel, event_type, actor, status, error_code, workflow_name, execution_id)\nVALUES\n  ($1::uuid, $2::uuid, NULL, 'system', $3, 'system', $4, $5, $6, $7);",
+        "options": {
+          "queryReplacement": "={{ [ $json.audit_id, $json.request_id, 'escalated', 'escalated', $json.error_code, $json.workflow_name, $json.execution_id ] }}"
+        }
+      },
+      "id": "bc05144a-de49-48fb-8647-a71e683e7590",
+      "name": "Insert escalated",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2848,
+        624
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Audit"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "8b9653da-1d46-4abd-b9e7-907c193f0497",
+      "name": "Schedule - Hourly Threshold Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        1296,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT * FROM ops.check_alerts($1::numeric);",
+        "options": {
+          "queryReplacement": "={{ [ 5 ] }}"
+        }
+      },
+      "id": "98415ce5-87c2-4123-8de8-7622c6a37588",
+      "name": "Check Alerts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1552,
+        1040
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Audit"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const uuid = () =>\n  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n    const r = Math.random() * 16 | 0;\n    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);\n  });\n\nconst rows = $input.all().map(i => i.json).filter(r => r && Object.keys(r).length);\nif (!rows.length) return [];\n\nreturn rows.map(r => ({\n  json: {\n    audit_id: uuid(),\n    request_id: uuid(),\n    workflow_name: ('WF-8 Alert: ' + String(r.alert_code || 'THRESHOLD_EXCEEDED')).slice(0, 120),\n    execution_id: String($execution.id ?? 'unknown').slice(0, 60)\n  }\n}));"
+      },
+      "id": "26959524-7b78-4d8f-b9f7-67e78995505a",
+      "name": "Build Threshold Alerts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO audit_log\n  (id, request_id, session_id, channel, event_type, actor, status, error_code, workflow_name, execution_id)\nVALUES\n  ($1::uuid, $2::uuid, NULL, 'system', 'escalated', 'system', 'escalated', NULL, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [ $json.audit_id, $json.request_id, $json.workflow_name, $json.execution_id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        2032,
+        1040
+      ],
+      "id": "89d092c6-7cd6-4c30-a242-c9f8fc0172e0",
+      "name": "Insert Threshold Alert",
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Audit"
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Error Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Error Event": {
+      "main": [
+        [
+          {
+            "node": "Insert workflow_error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert workflow_error": {
+      "main": [
+        [
+          {
+            "node": "Check Escalation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Escalation": {
+      "main": [
+        [
+          {
+            "node": "Escalate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate?": {
+      "main": [
+        [
+          {
+            "node": "Build Escalation Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Build Escalation Event": {
+      "main": [
+        [
+          {
+            "node": "Insert escalated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert escalated": {
+      "main": [
+        []
+      ]
+    },
+    "Schedule - Hourly Threshold Check": {
+      "main": [
+        [
+          {
+            "node": "Check Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Alerts": {
+      "main": [
+        [
+          {
+            "node": "Build Threshold Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Threshold Alerts": {
+      "main": [
+        [
+          {
+            "node": "Insert Threshold Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {},
+  "nodeGroups": [],
+  "tags": []
+}

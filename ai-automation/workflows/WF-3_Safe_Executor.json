@@ -1,0 +1,266 @@
+{
+  "name": "NEXORA - WF-3 Safe Executor",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "# NEXORA — WF-3: Safe Executor\n\n- Trigger: called by WF-1 and WF-7 with a SQL candidate.\n- Applies the SQL guard, then runs approved queries with the read-only database credential and a row cap.\n- Output: normalized rows, or a rejection or database error result.",
+        "height": 230,
+        "width": 640,
+        "color": "#1e293b"
+      },
+      "id": "33ce34e7-4f29-43a0-8dd1-5f4a020262d5",
+      "name": "Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3888,
+        666
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 01 | Receive & guard\nExact WF-3 input, SQL guard (read-only, approved views).",
+        "height": 300,
+        "width": 700,
+        "color": "#1e3a8a"
+      },
+      "id": "35d7d15c-a85d-49a0-bcdc-ee8e860f0240",
+      "name": "Zone 01 - Receive & guard",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3888,
+        976
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 02 | Execute read-only\nnexora_readonly credential. Normalize rows, 1001-row truncation check.",
+        "height": 300,
+        "width": 440,
+        "color": "#14532d"
+      },
+      "id": "0fd97b3e-41b4-48a1-a6ea-80e3c4fed1af",
+      "name": "Zone 02 - Execute read-only",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4672,
+        976
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## E1 | Rejected / database error\nGuard rejection → SQL_GUARD_REJECTED. DB failure → DATABASE_ERROR.",
+        "height": 300,
+        "width": 440,
+        "color": "#7f1d1d"
+      },
+      "id": "7dcbe752-df16-4648-8c0e-e7494e7fd190",
+      "name": "Zone E1 - Rejected / database error",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4672,
+        1360
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "0334b889-c8cd-4b5f-90b3-e69f848b7f40",
+      "name": "WF-3 Trigger",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        3936,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const x = $input.first().json;\nconst original = String(x.sql_candidate || '').trim();\nconst started = Date.now();\nconst bad = (detail) => [{json:{\n  approved:false, executed_sql:null, columns:[], rows:[], row_count:0,\n  truncated:false, duration_ms:Date.now()-started,\n  error_code:'SQL_GUARD_REJECTED', error_detail:detail,\n  request_id:x.request_id, session_id:x.session_id ?? null,\n  channel:x.channel || 'web', actor:x.actor || 'system'\n}}];\nif (!original) return bad('Empty SQL');\nif (original.length > 12000) return bad('SQL exceeds the maximum permitted length');\n/* Deliberately reject comments, quoted identifiers, and statement separators:\n   the lightweight guard cannot safely normalize their full PostgreSQL grammar. */\nif (/[;\"`$\\\\\\\\]|--|\\/\\*|\\*\\//.test(original)) return bad('Comments, quoted identifiers, and multiple statements are not accepted by the conservative SQL guard');\nif (!/^(select|with)\\b/i.test(original)) return bad('Only one read-only SELECT or WITH query is permitted');\nif (/\\b(fetch\\s+(first|next)|into|union|intersect|except|recursive)\\b/i.test(original))\n  return bad('Unsupported or prohibited SQL construct');\n/* Mask single-quoted string literals before inspecting SQL syntax. */\nconst masked = original.replace(/'(?:''|[^'])*'/g, \"''\");\nlet depth=0;\nfor (const ch of masked) { if(ch==='(') depth++; if(ch===')' && --depth < 0) return bad('Unbalanced SQL parentheses'); }\nif(depth!==0) return bad('Unbalanced SQL parentheses');\nif (/\\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|call|do|execute|prepare|refresh|vacuum|analyze|explain|set|reset|merge|begin|commit|rollback)\\b/i.test(masked))\n  return bad('Write, DDL, administrative, or multi-query operation is prohibited');\nif (/\\bselect\\b(?:\\s+(?:all|distinct)(?:\\s+on\\s*\\([^)]*\\))?)?\\s+\\*|\\b[a-z_][a-z0-9_]*\\s*\\.\\s*\\*/i.test(masked)) return bad('SELECT * is prohibited');\nif (/\\b(pg_catalog|information_schema|public\\.|customers\\b|documents\\b|document_chunks\\b|audit_log\\b|ops\\.)/i.test(masked))\n  return bad('System, private, or non-analytics relations are prohibited');\nif (/\\b(dblink|lo_import|lo_export|pg_read_file|pg_write_file|pg_sleep|set_config|current_setting|nextval|setval|version|current_user|session_user|current_database|inet_server_addr|pg_backend_pid)\\s*\\(/i.test(masked) ||\n    /\\b(current_user|session_user|current_database)\\b/i.test(masked))\n  return bad('Forbidden function or server metadata access');\n/* Collect CTE identifiers (including nested WITH blocks) before checking relation targets. */\nconst cteNames = new Set();\nfor (const m of masked.matchAll(/\\b([a-z_][a-z0-9_]*)\\s*(?:\\([^)]*\\))?\\s+as\\s*\\(/ig)) cteNames.add(m[1].toLowerCase());\nconst allow = new Set(['analytics.v_sales','analytics.v_agents','analytics.v_properties']);\nconst relationScan=masked.replace(/\\bextract\\s*\\([^)]*\\bfrom\\b[^)]*\\)/ig,'EXTRACT_PLACEHOLDER');\nconst relationMatches = [...relationScan.matchAll(/\\b(?:from|join)\\s+(?!\\()([a-z_][a-z0-9_]*(?:\\.[a-z_][a-z0-9_]*)?)/ig)];\nif (/\\bfrom\\s+(?:analytics\\.)?[a-z_][a-z0-9_.]*\\s+(?:as\\s+)?[a-z_][a-z0-9_]*?\\s*,/i.test(relationScan) ||\n    /\\bfrom\\s+(?:analytics\\.)?[a-z_][a-z0-9_.]*\\s*,/i.test(relationScan) || /\\)\\s+[a-z_][a-z0-9_]*\\s*,/i.test(relationScan))\n  return bad('Comma-separated FROM relations are not accepted; use explicit approved-view JOINs');\nif (!relationMatches.length) return bad('No approved relation was found');\nfor (const m of relationMatches) {\n  const rel=m[1].toLowerCase();\n  if (!allow.has(rel) && !cteNames.has(rel)) return bad('Only approved analytics views and declared CTEs are allowed');\n}\n/* Every function call must be explicitly allowlisted. SQL syntax words are not functions. */\nconst fnAllow = new Set([\n  'sum','count','avg','min','max','round',\n  'date_trunc','extract','current_date','now','interval',\n  'case','coalesce','nullif','greatest','least','abs',\n  'lower','upper','like','ilike',\n  'row_number','rank','lag','lead'\n]);\nfor (const m of masked.matchAll(/\\b([a-z_][a-z0-9_]*)\\s*\\(/ig)) {\n  const fn=m[1].toLowerCase();\n  if (['select','with','as','in','values','over','partition','order','group','case','when','then','else','end','cast','from','join','where','exists','on','having','filter'].includes(fn)) continue;\n  if (!fnAllow.has(fn)) return bad('Function is not in the approved allowlist');\n}\n/* A LIMIT inside a nested SELECT also counts; reject ambiguous multiple limits. */\nconst limitMatches=[...masked.matchAll(/\\blimit\\s+(\\d+)\\b/ig)];\nif (/\\blimit\\s+(?:all|:|\\$)/i.test(masked)) return bad('LIMIT must be a literal integer');\nconst limitDepths=limitMatches.map(m=>{\n let d=0; for(let i=0;i<m.index;i++){if(masked[i]==='(')d++;else if(masked[i]===')')d--;}\n return {index:m.index,value:Number(m[1]),depth:d,raw:m[0]};\n});\nif(limitDepths.some(v=>!Number.isSafeInteger(v.value)||v.value<1)) return bad('LIMIT must be a positive integer');\nconst outer=limitDepths.filter(v=>v.depth===0);\nif(outer.length>1) return bad('Only one outer LIMIT clause is permitted');\nlet sql=original;\nfor(const lim of [...limitDepths].sort((a,b)=>b.index-a.index)) {\n if(lim.value>1001) sql=sql.slice(0,lim.index)+sql.slice(lim.index).replace(/\\blimit\\s+\\d+\\b/i,'LIMIT 1001');\n}\n/* Always cap the outermost result. A nested LIMIT does not cap rows returned by its parent query. */\nif(!outer.length) sql=sql.replace(/\\s+$/,'')+' LIMIT 1001';\n/* Preserve any user-specified LIMIT <=1001, including LIMIT 100, 500, and 1000. */\nreturn [{json:{...x,approved:true,executed_sql:sql,guard_limit:1001,guard_started_at:started}}];"
+      },
+      "id": "931a8202-af58-495d-855b-74276ba7c9da",
+      "name": "SQL Guard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4192,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.approved}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bce1d1c7-de0d-463e-b445-fcec839c3390",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4448,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "{{$json.executed_sql}}",
+        "options": {
+          "queryBatching": "single"
+        }
+      },
+      "id": "7a50711e-f480-4f12-a063-57be82786612",
+      "name": "Execute Readonly SQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4704,
+        1104
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Readonly"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const guard=$('SQL Guard').first().json;\nconst rows=$input.all().map(v=>v.json).filter(v=>v && typeof v==='object' && Object.keys(v).length);\nconst truncated=rows.length>1000;\nconst data=rows.slice(0,1000);\nconst keys=[...new Set(data.flatMap(row=>Object.keys(row)))];\nconst columns=keys.map(k=>{\n  const value=data.find(row=>row[k]!==null&&row[k]!==undefined)?.[k];\n  const isDate=typeof value==='string' && /^\\d{4}-\\d{2}-\\d{2}(?:T.*)?$/.test(value) &&\n    (/_date$|^date$|_at$/i.test(k));\n  return {key:k,label:k,type:typeof value==='number'?'number':typeof value==='boolean'?'boolean':isDate?'date':'string'};\n});\nreturn [{json:{\n  approved:true,executed_sql:guard.executed_sql,columns,rows:data,\n  row_count:data.length,truncated,\n  duration_ms:Date.now()-(guard.guard_started_at||Date.now()),\n  error_code:null,error_detail:null,request_id:guard.request_id,\n  session_id:guard.session_id??null,channel:guard.channel||'web',\n  actor:guard.actor||'system',\n  warnings:truncated?['Result truncated to 1000 rows']:[]\n}}];"
+      },
+      "id": "448beacf-2f3e-40f6-8c27-865807314fb9",
+      "name": "Normalize Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4976,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:$input.first().json}];"
+      },
+      "id": "68aff537-6c3b-42ba-a68e-0d8ae97f2ae8",
+      "name": "Return Rejection",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4704,
+        1488
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const g=$('SQL Guard').first().json;\nreturn [{json:{approved:false,executed_sql:g.executed_sql||null,columns:[],rows:[],row_count:0,truncated:false,duration_ms:Date.now()-(g.guard_started_at||Date.now()),error_code:'DATABASE_ERROR',error_detail:'Database execution failed',request_id:g.request_id,session_id:g.session_id??null,channel:g.channel||'web',actor:g.actor||'system',warnings:[]}}];"
+      },
+      "id": "d220563b-2148-4d84-a71d-0348999f039c",
+      "name": "Normalize Database Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4976,
+        1488
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "WF-3 Trigger": {
+      "main": [
+        [
+          {
+            "node": "SQL Guard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL Guard": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Execute Readonly SQL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Rejection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Execute Readonly SQL": {
+      "main": [
+        [
+          {
+            "node": "Normalize Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Database Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "REPLACE_WITH_WF8_WORKFLOW_ID",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "meta": {},
+  "nodeGroups": [],
+  "tags": []
+}
