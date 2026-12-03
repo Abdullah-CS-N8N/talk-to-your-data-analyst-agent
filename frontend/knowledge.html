@@ -33,10 +33,15 @@
 <div class="main">
   <div class="feed">
     <div class="page-wrap">
-      <header class="page-header">
+      <header class="page-header toolbar">
         <div>
           <h1>Indexed Knowledge Base</h1>
           <p>Definition questions in Chat are answered only from these documents, with page citations.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span id="upload-status" style="font-size:13px;color:var(--muted)"></span>
+          <input id="pdf-upload" type="file" accept=".pdf,application/pdf" style="display:none">
+          <button class="btn btn-primary" id="upload-btn" type="button">Upload PDF</button>
         </div>
       </header>
 
@@ -62,146 +67,6 @@
 <script src="js/config.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/ui.js"></script>
-<script>
-requireAuth().then(ok => { if (ok) initUserSidebar(); });
-NexoraUI.initThemeToggle(document.getElementById('theme-toggle'));
-
-// Static snapshot data (no backend endpoint in P2 scope; replace with P1 snapshot when confirmed).
-const STATIC_DOCUMENTS = [
-  { filename: 'commission_policy_2026.pdf', visibility: 'shared', chunks: 24, status: 'indexed' },
-  { filename: 'sales_kpi_definitions.pdf', visibility: 'shared', chunks: 18, status: 'indexed' },
-  { filename: 'regional_territories_guide.pdf', visibility: 'shared', chunks: 15, status: 'indexed' },
-  { filename: 'discount_approval_matrix.pdf', visibility: 'private', chunks: 11, status: 'indexed' },
-  { filename: 'onboarding_playbook_v2.pdf', visibility: 'shared', chunks: 32, status: 'indexed' }
-];
-
-const totalDocs = STATIC_DOCUMENTS.length;
-const totalChunks = STATIC_DOCUMENTS.reduce((a, d) => a + d.chunks, 0);
-const indexedCount = STATIC_DOCUMENTS.filter(d => d.status === 'indexed').length;
-const maxChunks = Math.max(...STATIC_DOCUMENTS.map(d => d.chunks), 1);
-
-const KPIS = [
-  { label: 'Documents', value: String(totalDocs), theme: 'kpi-green' },
-  { label: 'Total Chunks', value: String(totalChunks), theme: 'kpi-purple' },
-  { label: 'Indexed', value: String(indexedCount), theme: 'kpi-teal' }
-];
-
-const kpiGrid = document.getElementById('kpi-grid');
-KPIS.forEach(item => {
-  const d = document.createElement('div');
-  d.className = 'kpi ' + item.theme;
-  const s = document.createElement('small');
-  s.textContent = item.label;
-  const b = document.createElement('b');
-  const num = document.createElement('span');
-  NexoraUI.countUp(num, item.value);
-  b.append(num);
-  d.append(s, b);
-  kpiGrid.append(d);
-});
-
-let visFilter = 'all';
-let searchText = '';
-let sortBy = 'name';
-let expandedDoc = null;
-
-function renderDocs() {
-  const grid = document.getElementById('doc-grid');
-  grid.textContent = '';
-
-  const list = STATIC_DOCUMENTS
-    .filter(d => visFilter === 'all' || d.visibility === visFilter)
-    .filter(d => !searchText || d.filename.toLowerCase().includes(searchText.toLowerCase()))
-    .sort((a, b) => sortBy === 'chunks' ? b.chunks - a.chunks : a.filename.localeCompare(b.filename));
-
-  if (!list.length) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.textContent = 'No documents match your filter.';
-    grid.append(empty);
-    return;
-  }
-
-  list.forEach(doc => {
-    const card = document.createElement('div');
-    card.className = 'card card-lift doc-card';
-
-    const head = document.createElement('div');
-    head.className = 'doc-head';
-    const ico = document.createElement('div');
-    ico.className = 'doc-ico';
-    ico.textContent = 'PDF';
-    const name = document.createElement('div');
-    name.className = 'doc-name';
-    name.textContent = doc.filename;
-    name.setAttribute('title', doc.filename);
-    head.append(ico, name);
-
-    const meta = document.createElement('div');
-    meta.className = 'meta-row';
-    const vis = document.createElement('span');
-    vis.className = 'status-dot ' + (doc.visibility === 'shared' ? 'status-ok' : 'status-warn');
-    vis.textContent = doc.visibility;
-    const sep = document.createElement('span');
-    sep.className = 'meta-sep';
-    const chunks = document.createElement('span');
-    chunks.textContent = doc.chunks + ' chunks';
-    meta.append(vis, sep, chunks);
-
-    const prog = document.createElement('div');
-    prog.className = 'prog-track';
-    const fill = document.createElement('div');
-    fill.className = 'prog-fill';
-    fill.style.width = Math.round((doc.chunks / maxChunks) * 100) + '%';
-    prog.append(fill);
-
-    const pill = document.createElement('span');
-    pill.className = 'pill-solid';
-    pill.textContent = 'Indexed';
-
-    card.append(head, meta, prog, pill);
-
-    if (expandedDoc === doc.filename) {
-      const det = document.createElement('div');
-      det.className = 'doc-details';
-      ['File: ' + doc.filename, 'Visibility: ' + doc.visibility, 'Chunks: ' + doc.chunks, 'Status: ' + doc.status]
-        .forEach(line => {
-          const s = document.createElement('span');
-          s.textContent = line;
-          det.append(s);
-        });
-      card.append(det);
-    }
-
-    card.onclick = () => {
-      expandedDoc = expandedDoc === doc.filename ? null : doc.filename;
-      renderDocs();
-    };
-    grid.append(card);
-  });
-}
-
-NexoraUI.makeFilterChips(
-  document.getElementById('vis-filters'),
-  [
-    { label: 'All', value: 'all' },
-    { label: 'Shared', value: 'shared' },
-    { label: 'Private', value: 'private' }
-  ],
-  'all',
-  val => { visFilter = val; renderDocs(); }
-);
-
-document.getElementById('doc-search').addEventListener('input', e => {
-  searchText = e.target.value.trim();
-  renderDocs();
-});
-document.getElementById('doc-sort').addEventListener('change', e => {
-  sortBy = e.target.value;
-  renderDocs();
-});
-
-renderDocs();
-</script>
+<script src="js/knowledge.js"></script>
 </body>
 </html>
