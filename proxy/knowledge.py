@@ -126,7 +126,6 @@ async def upload_knowledge_pdf(
             json={
                 "filename": safe_name,
                 "bucket": bucket,
-                "storage_path": storage_path,
                 "checksum": checksum,
                 "status": "uploaded",
                 "visibility": "shared",
