@@ -125,6 +125,8 @@ async def upload_knowledge_pdf(
             headers={**rest_headers, "Prefer": "return=representation"},
             json={
                 "filename": safe_name,
+                "bucket": bucket,
+                "storage_path": storage_path,
                 "checksum": checksum,
                 "status": "uploaded",
                 "visibility": "shared",
