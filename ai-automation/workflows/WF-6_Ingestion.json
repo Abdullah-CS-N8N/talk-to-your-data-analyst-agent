@@ -1,0 +1,1260 @@
+{
+  "name": "NEXORA - WF-6 Ingestion",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "# NEXORA — WF-6: Ingestion\n\n- Trigger: ingest webhook or manual run, plus a 5-minute sweep schedule.\n- Downloads the PDF, extracts and chunks the text, embeds the chunks and replaces the document chunks in the database.\n- Logs: an ingest row in the audit log for every run; failed documents get an error code.",
+        "height": 230,
+        "width": 640,
+        "color": "#1e293b"
+      },
+      "id": "fba572ee-c696-49cf-b690-0d6403e029b0",
+      "name": "Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        186,
+        202
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 01 | Trigger & validate\nWebhook or manual trigger, then the ingest request is parsed and validated.",
+        "height": 650,
+        "width": 1248,
+        "color": "#1e3a8a"
+      },
+      "id": "eddf205b-474c-41d2-a1be-d5df05527dd1",
+      "name": "Zone 01 - Trigger & validate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        186,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 02 | Claim & download\nClaim the document, download the PDF and check size, type and checksum.",
+        "height": 522,
+        "width": 1280,
+        "color": "#1e3a8a"
+      },
+      "id": "91a552cb-c756-4858-aab7-4ae12ad64df6",
+      "name": "Zone 02 - Claim & download",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1450,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 03 | Extract & chunk\nExtract text, skip duplicates, then split into chunks.",
+        "height": 522,
+        "width": 1280,
+        "color": "#4c1d95"
+      },
+      "id": "ded45ea7-b20c-4dc3-a9e2-ac9f7b3b19fc",
+      "name": "Zone 03 - Extract & chunk",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2746,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 04 | Embed chunks\nEmbed chunks in batches and merge vectors back in.",
+        "height": 522,
+        "width": 768,
+        "color": "#4c1d95"
+      },
+      "id": "91eddd9d-7030-4c31-aa0a-5f6a09c62a01",
+      "name": "Zone 04 - Embed chunks",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4042,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 05 | Store chunks\nSave the checksum, then replace the document chunks in one transaction.",
+        "height": 522,
+        "width": 240,
+        "color": "#14532d"
+      },
+      "id": "ab11a471-00b1-44c3-a8fc-e3e793ebb8b4",
+      "name": "Zone 05 - Store chunks",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4826,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 06 | Audit log\nWrite one ingest row to the audit log for every run.",
+        "height": 794,
+        "width": 768,
+        "color": "#14532d"
+      },
+      "id": "63381a32-47b5-401a-abe2-fd5a7c9dcd72",
+      "name": "Zone 06 - Audit log",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5082,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## E1 | Failure handling\nAny failed stage marks the document failed with an error code and audits it.",
+        "height": 490,
+        "width": 3360,
+        "color": "#7f1d1d"
+      },
+      "id": "48e333fc-9402-40e4-9483-06fb08ad7f32",
+      "name": "Zone E1 - Failure handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1706,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## S1 | Stuck-document sweep\nEvery 5 minutes, fail documents stuck in processing and audit each one.",
+        "height": 298,
+        "width": 752,
+        "color": "#134e4a"
+      },
+      "id": "30784439-223b-4786-85a7-35c6c221e2d4",
+      "name": "Zone S1 - Stuck-document sweep",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        410,
+        1504
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "be23cd8c-94a1-4171-839a-49ab160bb73f",
+      "name": "Manual Trigger - Ingest",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        256,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst body = input.body || input;\n\nconst filename = String(body.filename || 'document.pdf').trim();\nconst downloadUrl = String(body.download_url || body.signed_url || '').trim();\n\nreturn [\n  {\n    json: {\n      document_id: String(body.document_id || '').trim(),\n      bucket: String(body.bucket || 'knowledge').trim(),\n      path: String(body.path || filename).trim(),\n      filename: filename,\n      mime_type: String(body.mime_type || 'application/pdf').trim(),\n      uploaded_by: String(body.uploaded_by || body.user_id || '11111111-1111-4111-8111-111111111111').trim(),\n      uploaded_at: body.uploaded_at || new Date().toISOString(),\n      download_url: downloadUrl\n    }\n  }\n];"
+      },
+      "id": "782228af-737f-4c99-9feb-20aaa2ec739a",
+      "name": "Edit IngestRequest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const genUUID = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n  const r = Math.random() * 16 | 0;\n  return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);\n});\nconst x=$input.first().json;\nconst UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nif(!UUID.test(String(x.document_id||''))) throw new Error('INVALID_INPUT: document_id must be a UUID');\nconst request_id=(x.request_id&&UUID.test(x.request_id))?x.request_id:genUUID();\nconst ctx={request_id,document_id:x.document_id,bucket:String(x.bucket||''),path:String(x.path||''),\n  filename:String(x.filename||''),mime_type:String(x.mime_type||''),uploaded_by:String(x.uploaded_by||''),\n  uploaded_at:String(x.uploaded_at||''),download_url:String(x.download_url||''),started_at:Date.now()};\nconst fail=(m)=>[{json:{...ctx,download_url:'',fail:true,error_code:'INVALID_FILE',error_message:m}}];\nif(!UUID.test(ctx.uploaded_by)) return fail('uploaded_by must be a UUID');\nif(!ctx.bucket||!ctx.path) return fail('bucket and path are required');\nif(!/\\.pdf$/i.test(ctx.filename)||/[\\\\/]/.test(ctx.filename)||ctx.filename.length>255) return fail('Only a plain .pdf filename is accepted');\nif(ctx.mime_type!=='application/pdf') return fail('mime_type must be application/pdf');\nif(!/^https:\\/\\//i.test(ctx.download_url)) return fail('download_url must be an https signed URL');\nreturn [{json:ctx}];"
+      },
+      "id": "551f2f25-31e0-4f4d-b172-de48b9a3eeba",
+      "name": "Validate IngestRequest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9d866258-6f0c-5497-83ca-1c1492c948ab",
+              "leftValue": "={{ $json.fail === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bf40eb29-c7da-47a2-8ffe-423a665b8763",
+      "name": "Failed? (Validate)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1264,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE documents\nSET status = 'processing', error_code = NULL, error_message = NULL\nWHERE id = $1::uuid AND status = 'uploaded'\nRETURNING id AS claimed_id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.document_id ] }}"
+        }
+      },
+      "id": "7b15830d-1950-4679-9f7d-be12f7b82535",
+      "name": "Claim Document",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1520,
+        864
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Ingest"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f82b387a-090d-5ab2-a69d-324e5e195b34",
+              "leftValue": "={{ !!$json.claimed_id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9c202c65-2ca5-4031-855d-552ae8da4115",
+      "name": "Claimed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1776,
+        864
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "bf37a279-3068-4579-b2d9-903695bec17e",
+      "name": "Stop - Not In 'uploaded' State",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1776,
+        1248
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Validate IngestRequest').first().json.download_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "a0167fb2-e040-451b-8e50-d0215081a030",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2032,
+        864
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Validate IngestRequest').first().json;\nreturn [{json:{...ctx,download_url:'',fail:true,error_code:'INVALID_FILE',error_message:'File could not be downloaded from storage'}}];"
+      },
+      "id": "1c2be453-27d9-4bcb-a2ba-e4a14b4323f6",
+      "name": "Fail - Download",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2032,
+        1248
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "async function sha256Hex(buf) {\n  if (typeof crypto !== 'undefined' && crypto.subtle) {\n    const hash = await crypto.subtle.digest('SHA-256', buf);\n    return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('');\n  }\n  const rrot = (n, x) => (x >>> n) | (x << (32 - n));\n  const H = [], K = [];\n  for (let p = 2, i = 0; i < 64; p++) {\n    let prime = true;\n    for (let d = 2; d * d <= p; d++) if (p % d === 0) { prime = false; break; }\n    if (!prime) continue;\n    if (i < 8) H.push((Math.pow(p, 0.5) * 4294967296) >>> 0);\n    K.push((Math.pow(p, 1 / 3) * 4294967296) >>> 0);\n    i++;\n  }\n  const len = buf.length, bitLen = len * 8;\n  const total = Math.ceil((len + 9) / 64) * 64;\n  const msg = new Uint8Array(total);\n  msg.set(buf);\n  msg[len] = 0x80;\n  const view = new DataView(msg.buffer);\n  view.setUint32(total - 8, Math.floor(bitLen / 4294967296), false);\n  view.setUint32(total - 4, bitLen >>> 0, false);\n  const w = new Uint32Array(64);\n  for (let off = 0; off < total; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = view.getUint32(off + i * 4, false);\n    for (let i = 16; i < 64; i++) {\n      const s0 = rrot(7, w[i - 15]) ^ rrot(18, w[i - 15]) ^ (w[i - 15] >>> 3);\n      const s1 = rrot(17, w[i - 2]) ^ rrot(19, w[i - 2]) ^ (w[i - 2] >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let [a, b, c, d, e, f, g, h] = H;\n    for (let i = 0; i < 64; i++) {\n      const S1 = rrot(6, e) ^ rrot(11, e) ^ rrot(25, e);\n      const ch = (e & f) ^ (~e & g);\n      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;\n      const S0 = rrot(2, a) ^ rrot(13, a) ^ rrot(22, a);\n      const maj = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (S0 + maj) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0;\n      d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0]=(H[0]+a)>>>0; H[1]=(H[1]+b)>>>0; H[2]=(H[2]+c)>>>0; H[3]=(H[3]+d)>>>0;\n    H[4]=(H[4]+e)>>>0; H[5]=(H[5]+f)>>>0; H[6]=(H[6]+g)>>>0; H[7]=(H[7]+h)>>>0;\n  }\n  return H.map(x => x.toString(16).padStart(8, '0')).join('');\n}\n\nconst ctx = $('Validate IngestRequest').first().json;\nconst fail = (code, m) => [{ json: { ...ctx, download_url: '', fail: true, error_code: code, error_message: m } }];\nlet buf;\ntry { buf = await this.helpers.getBinaryDataBuffer(0, 'data'); } catch (e) { return fail('INVALID_FILE', 'Downloaded file could not be read'); }\nif (buf.length > 15 * 1024 * 1024) return fail('FILE_TOO_LARGE', 'File exceeds 15 MB');\nif (buf.length < 5 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') return fail('INVALID_FILE', 'File is not a valid PDF');\nconst checksum = await sha256Hex(buf);\nreturn [{ json: { ...ctx, download_url: '', checksum, file_size: buf.length }, binary: $input.first().binary }];"
+      },
+      "id": "0f17fbc5-e9c5-44a4-8d83-d30cccb3bda6",
+      "name": "Check File + Checksum",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2304,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5e9e2860-af2b-55e6-91b9-5baefe61458e",
+              "leftValue": "={{ $json.fail === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "7e35ef48-baf7-419b-ba3e-d65a0236966d",
+      "name": "Failed? (File)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2560,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {
+          "joinPages": false
+        }
+      },
+      "id": "e5899904-4acf-4471-8d0e-647e3c1c411d",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        2816,
+        864
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Check File + Checksum').first().json;\nreturn [{json:{...ctx,fail:true,error_code:'INVALID_FILE',error_message:'PDF text extraction failed'}}];"
+      },
+      "id": "e57a8c2f-0d35-48bd-b063-aa0014e46f9b",
+      "name": "Fail - Extract",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2816,
+        1248
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT id FROM documents\nWHERE checksum = $1 AND id <> $2::uuid AND status = 'indexed'\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [ $('Check File + Checksum').first().json.checksum, $('Check File + Checksum').first().json.document_id ] }}"
+        }
+      },
+      "id": "f9de34e2-196f-4d55-8cfd-0f43c3371262",
+      "name": "Duplicate Check",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        3072,
+        864
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Ingest"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dc844d83-07e6-5c1e-9200-7370e503cc32",
+              "leftValue": "={{ !!$json.id }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3b24a26f-91f6-41da-b1c7-a045a7d94ff5",
+      "name": "Duplicate?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3344,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Check File + Checksum').first().json;\nreturn [{json:{...ctx,fail:true,error_code:'INVALID_FILE',error_message:'duplicate of '+$input.first().json.id}}];"
+      },
+      "id": "ab9af823-7674-40b5-b0c8-e896f8849b7a",
+      "name": "Build Duplicate Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3344,
+        1248
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Check File + Checksum').first().json;\nconst ex=$('Extract Text').first().json;\nconst fail=(code,m)=>[{json:{...ctx,fail:true,error_code:code,error_message:m}}];\n/* Extract From File (PDF) runs with joinPages=false -> text is an array with one string per page. */\nlet pages=Array.isArray(ex.text)?ex.text:(typeof ex.text==='string'?ex.text.split('\\f'):[]);\npages=pages.map(p=>String(p||'').replace(/\\s+/g,' ').trim());\nconst MAX_PAGES=100;\nif(pages.length>MAX_PAGES||Number(ex.numpages||0)>MAX_PAGES) return fail('INVALID_FILE','PDF exceeds 100 pages');\nif(!pages.some(p=>p.length>=20)) return fail('NO_EXTRACTABLE_TEXT','No extractable text (scanned PDFs need OCR, which is out of scope in v1)');\n/* Starting values (5.5): ~800 tokens ~ 3200 chars per chunk, ~100 tokens overlap; tune on the eval set. Chunks never cross a page. */\nconst CHUNK=3200, OVERLAP=400, BATCH=50;\nconst chunks=[]; let idx=0;\npages.forEach((text,pi)=>{\n  let start=0;\n  while(start<text.length){\n    let end=Math.min(start+CHUNK,text.length);\n    if(end<text.length){const cut=text.lastIndexOf(' ',end); if(cut>start+CHUNK*0.6) end=cut;}\n    const content=text.slice(start,end).trim();\n    if(content.length>=20) chunks.push({chunk_index:idx++,page_number:pi+1,content});\n    if(end>=text.length) break;\n    start=Math.max(end-OVERLAP,start+1);\n  }\n});\nif(!chunks.length) return fail('NO_EXTRACTABLE_TEXT','No extractable text');\nif(chunks.length>2000) return fail('INVALID_FILE','Document produces too many chunks');\nconst total=Math.ceil(chunks.length/BATCH);\nconst out=[];\nfor(let b=0;b<total;b++) out.push({json:{...ctx,batch_index:b,total_batches:total,total_chunks:chunks.length,chunks:chunks.slice(b*BATCH,(b+1)*BATCH)}});\nreturn out;"
+      },
+      "id": "f1dc3c68-9756-4ac8-95a9-27d9111e3804",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "813b6959-49f0-5568-802f-0e113fd84bfd",
+              "leftValue": "={{ $json.fail === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "96d222c1-1b4a-449c-aec2-8ee307672923",
+      "name": "Failed? (Chunk)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3856,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{JSON.stringify({requests:$json.chunks.map(c=>({model:'models/gemini-embedding-001',content:{parts:[{text:c.content}]},taskType:'RETRIEVAL_DOCUMENT',outputDimensionality:768}))})}}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c8bb10e2-809e-46f7-8c55-3751cfde60cf",
+      "name": "Embed Batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4112,
+        864
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "NEXORA Gemini API (Header Auth)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Check File + Checksum').first().json;\nconst batches=$('Chunk Text').all().map(i=>i.json);\nconst res=$input.all().map(i=>i.json);\nconst fail=m=>[{json:{...ctx,fail:true,error_code:'EMBEDDING_ERROR',error_message:m}}];\nconst DIM=768; /* must equal P1 EMBEDDING_DIM and WF-4 */\nif(res.length!==batches.length) return fail('Embedding batch count mismatch');\nconst rows=[]; let chars=0;\nfor(let b=0;b<batches.length;b++){\n  const emb=res[b]&&res[b].embeddings; const ch=batches[b].chunks;\n  if(!Array.isArray(emb)||emb.length!==ch.length) return fail('Embedding request failed or returned a wrong count');\n  for(let i=0;i<ch.length;i++){\n    const v=emb[i]&&emb[i].values;\n    if(!Array.isArray(v)||v.length!==DIM||v.some(x=>!Number.isFinite(Number(x)))) return fail('Embedding dimension mismatch (expected '+DIM+')');\n    rows.push({chunk_index:ch[i].chunk_index,page_number:ch[i].page_number,content:ch[i].content,embedding:v.map(Number),metadata:{filename:ctx.filename}});\n    chars+=ch[i].content.length;\n  }\n}\nreturn [{json:{...ctx,chunk_count:rows.length,rows_json:JSON.stringify(rows),tokens_est:Math.ceil(chars/4)}}];"
+      },
+      "id": "b3865960-0da9-4191-8dfc-5796564ee7b8",
+      "name": "Merge Embeddings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4384,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4b075881-a674-53f9-9597-a0309068d5d9",
+              "leftValue": "={{ $json.fail === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fed98d24-dfcb-4574-a77b-bdcdb28799b9",
+      "name": "Failed? (Embeddings)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4640,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT public.replace_document_chunks($1::uuid, $2::jsonb) AS replaced;",
+        "options": {
+          "queryReplacement": "={{ [ $('Merge Embeddings').first().json.document_id, $('Merge Embeddings').first().json.rows_json ] }}"
+        }
+      },
+      "id": "6a740a6c-263d-468c-bc24-4fe78bd17d4e",
+      "name": "Replace Chunks",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4896,
+        864
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Ingest"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx=$('Merge Embeddings').first().json;\nreturn [{json:{...ctx,rows_json:'',fail:true,error_code:'EMBEDDING_ERROR',error_message:'Chunks could not be stored'}}];"
+      },
+      "id": "10448bc6-6dc8-4a14-81dd-0aa35c975828",
+      "name": "Fail - Replace",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4896,
+        1248
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const genUUID = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n  const r = Math.random() * 16 | 0;\n  return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);\n});\nconst c=$('Merge Embeddings').first().json;\nreturn [{json:{audit_id:genUUID(),request_id:c.request_id,actor:c.uploaded_by,status:'completed',error_code:null,\n  execution_id:String($execution.id),model:'gemini-embedding-001',tokens_in:c.tokens_est,tokens_out:0,row_count:c.chunk_count,\n  duration_ms:Date.now()-c.started_at}}];"
+      },
+      "id": "60a8e042-e65b-4301-9b9b-c72aecad4a14",
+      "name": "Audit Event - Indexed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5152,
+        864
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE documents\nSET status = 'failed', error_code = $2, error_message = $3\nWHERE id = $1::uuid AND status IN ('processing', 'uploaded')\nRETURNING error_code, error_message;",
+        "options": {
+          "queryReplacement": "={{ [ $json.document_id, $json.error_code, String($json.error_message||'').slice(0,300) ] }}"
+        }
+      },
+      "id": "5afb6b94-b11d-43af-b681-700cb5d1521a",
+      "name": "Mark Failed",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4112,
+        1440
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Ingest"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const genUUID = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {\n  const r = Math.random() * 16 | 0;\n  return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);\n});\nconst c=$('Validate IngestRequest').first().json; const r=$input.first().json||{};\nreturn [{json:{audit_id:genUUID(),request_id:c.request_id,actor:c.uploaded_by,status:'failed',error_code:r.error_code||'INVALID_FILE',\n  execution_id:String($execution.id),model:null,tokens_in:0,tokens_out:0,row_count:0,duration_ms:Date.now()-c.started_at}}];"
+      },
+      "id": "f1d92dd9-bf0c-4f4a-93a3-1457ff7f44ee",
+      "name": "Audit Event - Failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4384,
+        1440
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO audit_log\n  (id, request_id, session_id, channel, event_type, actor, status, error_code, workflow_name, execution_id,\n   model, tokens_in, tokens_out, row_count, duration_ms)\nVALUES\n  ($1::uuid, $2::uuid, NULL, 'system', 'ingest', $3, $4, $5, 'WF-6 Ingestion', $6, $7, $8, $9, $10, $11);",
+        "options": {
+          "queryReplacement": "={{ [ $json.audit_id, $json.request_id, $json.actor, $json.status, $json.error_code, $json.execution_id, $json.model, $json.tokens_in, $json.tokens_out, $json.row_count, $json.duration_ms ] }}"
+        }
+      },
+      "id": "d3371689-4b4e-455d-a246-ab48b2b3f95e",
+      "name": "Audit Ingest",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        5680,
+        1136
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Audit"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "id": "112b674a-689e-417d-a86d-e8996d8f11b6",
+      "name": "Schedule - Sweep (every 5 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        1632
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT document_id AS id FROM ops.sweep_stuck_documents();",
+        "options": {}
+      },
+      "id": "3a05729b-73b8-4ccf-bead-4f59ec1ed877",
+      "name": "Sweep Stuck Documents",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        736,
+        1632
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Ingest"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const uuid = () =>\n  globalThis.crypto?.randomUUID\n    ? globalThis.crypto.randomUUID()\n    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {\n        const r = (Math.random() * 16) | 0;\n        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);\n      });\n\nconst rows = $input.all().map((i) => i.json).filter((r) => r && r.id);\n\nreturn rows.map((r) => ({\n  json: {\n    audit_id: uuid(),\n    request_id: r.request_id || uuid(),\n    actor: 'system',\n    status: 'failed',\n    error_code: 'PROCESSING_TIMEOUT',\n    execution_id: String($execution.id),\n    model: null,\n    tokens_in: 0,\n    tokens_out: 0,\n    row_count: 0,\n    duration_ms: 0,\n  },\n}));"
+      },
+      "id": "9f78da70-1544-4b48-8920-9d02b53d754f",
+      "name": "Sweep Audit Events",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        1632
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (\n  UPDATE documents SET checksum = $2\n  WHERE id = $1::uuid AND status = 'processing'\n  RETURNING id\n)\nSELECT count(*)::int AS updated FROM u;",
+        "options": {
+          "queryReplacement": "={{ [ $('Merge Embeddings').first().json.document_id, $('Merge Embeddings').first().json.checksum ] }}"
+        }
+      },
+      "id": "a42259e6-693e-41f2-880a-5af93ac083a8",
+      "name": "Save Checksum",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        4896,
+        640
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Nexora Ingest"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nexora-ingest",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        256,
+        768
+      ],
+      "id": "9d0f594f-bf74-4875-a0bf-37995f3aceba",
+      "name": "Webhook",
+      "webhookId": "REPLACE_WITH_WEBHOOK_ID",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "NEXORA Ingest Webhook Header Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const req = $input.first().json || {};\nconst body = req.body || req;\n\nif (!body.document_id || !body.signed_url) {\n  throw new Error('MISSING_DOCUMENT_PAYLOAD: document_id and signed_url are required');\n}\n\nreturn [{\n  json: {\n    document_id: String(body.document_id).trim(),\n    signed_url: String(body.signed_url).trim(),\n    filename: String(body.filename || 'document.pdf').trim(),\n    checksum: body.checksum ? String(body.checksum).trim() : null,\n    user_id: body.user_id ? String(body.user_id).trim() : null\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        864
+      ],
+      "id": "92c832ef-10cb-48c8-8b58-35fc63bc3a76",
+      "name": "Parse Webhook Payload"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Trigger - Ingest": {
+      "main": [
+        [
+          {
+            "node": "Parse Webhook Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit IngestRequest": {
+      "main": [
+        [
+          {
+            "node": "Validate IngestRequest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate IngestRequest": {
+      "main": [
+        [
+          {
+            "node": "Failed? (Validate)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed? (Validate)": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claim Document",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Document": {
+      "main": [
+        [
+          {
+            "node": "Claimed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claimed?": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop - Not In 'uploaded' State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Check File + Checksum",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail - Download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail - Download": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check File + Checksum": {
+      "main": [
+        [
+          {
+            "node": "Failed? (File)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed? (File)": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Duplicate Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail - Extract",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail - Extract": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate Check": {
+      "main": [
+        [
+          {
+            "node": "Duplicate?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Duplicate?": {
+      "main": [
+        [
+          {
+            "node": "Build Duplicate Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Chunk Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Duplicate Failure": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Text": {
+      "main": [
+        [
+          {
+            "node": "Failed? (Chunk)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed? (Chunk)": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Embed Batch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Batch": {
+      "main": [
+        [
+          {
+            "node": "Merge Embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Failed? (Embeddings)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Failed? (Embeddings)": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Checksum",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replace Chunks": {
+      "main": [
+        [
+          {
+            "node": "Audit Event - Indexed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail - Replace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail - Replace": {
+      "main": [
+        [
+          {
+            "node": "Mark Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Event - Indexed": {
+      "main": [
+        [
+          {
+            "node": "Audit Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Failed": {
+      "main": [
+        [
+          {
+            "node": "Audit Event - Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit Event - Failed": {
+      "main": [
+        [
+          {
+            "node": "Audit Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule - Sweep (every 5 min)": {
+      "main": [
+        [
+          {
+            "node": "Sweep Stuck Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sweep Stuck Documents": {
+      "main": [
+        [
+          {
+            "node": "Sweep Audit Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sweep Audit Events": {
+      "main": [
+        [
+          {
+            "node": "Audit Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Checksum": {
+      "main": [
+        [
+          {
+            "node": "Replace Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail - Replace",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse Webhook Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Webhook Payload": {
+      "main": [
+        [
+          {
+            "node": "Edit IngestRequest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "errorWorkflow": "REPLACE_WITH_WF8_WORKFLOW_ID",
+    "timezone": "Africa/Cairo",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "meta": {},
+  "nodeGroups": [],
+  "tags": []
+}
