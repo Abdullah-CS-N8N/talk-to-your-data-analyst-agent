@@ -128,7 +128,6 @@ async def upload_knowledge_pdf(
                 "checksum": checksum,
                 "status": "uploaded",
                 "visibility": "shared",
-                "owner_id": user_id,
             },
         )
         if ins_res.status_code >= 400 or not ins_res.json():
