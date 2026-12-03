@@ -4,12 +4,19 @@ from contextlib import asynccontextmanager
 import os
 from typing import Optional
 
-from fastapi import Depends, FastAPI, Header, Request
+from fastapi import Depends, FastAPI, File, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from auth import AuthError, verify_bearer_token
+from knowledge import (
+    KnowledgeDuplicateError,
+    KnowledgeUpstreamError,
+    KnowledgeValidationError,
+    list_documents,
+    upload_knowledge_pdf,
+)
 from mock import get_mock_response
 from models import (
     ChatRequest,
@@ -207,3 +214,31 @@ async def get_report_content(filename: str, user_id: str = Depends(get_current_u
     except ReportStorageError:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, "Failed to fetch report from storage.")
     return HTMLResponse(content=html, status_code=200)
+
+
+@app.get("/api/knowledge/documents")
+async def get_knowledge_documents(user_id: str = Depends(get_current_user)):
+    """List documents from public.documents."""
+    try:
+        docs = await list_documents()
+    except KnowledgeUpstreamError as exc:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
+    return {"documents": docs}
+
+
+@app.post("/api/knowledge/upload", status_code=201)
+async def upload_knowledge_document(
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user),
+):
+    """Upload a PDF to Supabase Storage, register in public.documents, and trigger WF-6."""
+    data = await file.read()
+    try:
+        doc = await upload_knowledge_pdf(file.filename or "document.pdf", file.content_type, data, user_id)
+    except KnowledgeValidationError as exc:
+        return _error_response(400, ErrorCode.VALIDATION_ERROR, exc.message)
+    except KnowledgeDuplicateError as exc:
+        return _error_response(409, ErrorCode.VALIDATION_ERROR, exc.message)
+    except KnowledgeUpstreamError as exc:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
+    return JSONResponse(status_code=201, content={"document": doc})
