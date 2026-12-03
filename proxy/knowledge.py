@@ -52,10 +52,7 @@ async def list_documents(
         res = await client.get(
             f"{supabase_url}/rest/v1/documents",
             headers=headers,
-            params={
-                "select": "id,filename,visibility,chunks_count,status,created_at",
-                "order": "created_at.desc",
-            },
+            params={"select": "*"},
         )
     if res.status_code >= 400:
         logger.error("Failed to list public.documents: status=%s", res.status_code)
