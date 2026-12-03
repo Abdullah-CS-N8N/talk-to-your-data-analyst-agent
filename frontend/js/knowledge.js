@@ -125,6 +125,30 @@ function renderDocs() {
           s.textContent = line;
           det.append(s);
         });
+      if (doc.id && !CONFIG.USE_MOCK) {
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'btn btn-sm';
+        openBtn.style.marginTop = '6px';
+        openBtn.style.alignSelf = 'flex-start';
+        openBtn.textContent = 'Open PDF';
+        openBtn.onclick = async e => {
+          e.stopPropagation();
+          const token = await getToken();
+          if (!token) { location.href = 'login.html'; return; }
+          try {
+            const res = await fetch(CONFIG.API_BASE_URL + '/api/knowledge/documents/' + encodeURIComponent(doc.id) + '/view', {
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            const body = await res.json().catch(() => ({}));
+            if (res.ok && body.url) window.open(body.url, '_blank', 'noopener,noreferrer');
+            else NexoraUI.toast((body.error && body.error.message) || 'Could not open PDF');
+          } catch {
+            NexoraUI.toast('Could not reach proxy server');
+          }
+        };
+        det.append(openBtn);
+      }
       card.append(det);
     }
 

@@ -14,6 +14,7 @@ from knowledge import (
     KnowledgeDuplicateError,
     KnowledgeUpstreamError,
     KnowledgeValidationError,
+    get_document_signed_url,
     list_documents,
     upload_knowledge_pdf,
 )
@@ -242,3 +243,13 @@ async def upload_knowledge_document(
     except KnowledgeUpstreamError as exc:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
     return JSONResponse(status_code=201, content={"document": doc})
+
+
+@app.get("/api/knowledge/documents/{doc_id}/view")
+async def view_knowledge_document(doc_id: str, user_id: str = Depends(get_current_user)):
+    """Return a short-lived signed URL to view the PDF."""
+    try:
+        url = await get_document_signed_url(doc_id)
+    except KnowledgeUpstreamError as exc:
+        return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
+    return {"url": url}

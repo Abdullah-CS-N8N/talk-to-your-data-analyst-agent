@@ -169,3 +169,50 @@ async def upload_knowledge_pdf(
             raise KnowledgeUpstreamError("Failed to trigger document indexing.")
 
     return doc
+
+
+async def get_document_signed_url(
+    doc_id: str,
+    transport: Optional[httpx.AsyncBaseTransport] = None,
+) -> str:
+    supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    bucket = os.getenv("DOCUMENTS_BUCKET", "").strip()
+    if not supabase_url or not service_role_key or not bucket:
+        raise KnowledgeUpstreamError("Knowledge storage configuration is incomplete.")
+
+    headers = {
+        "apikey": service_role_key,
+        "Authorization": f"Bearer {service_role_key}",
+        "Content-Type": "application/json",
+    }
+    async with httpx.AsyncClient(transport=transport, timeout=15.0) as client:
+        res = await client.get(
+            f"{supabase_url}/rest/v1/documents",
+            headers=headers,
+            params={"id": f"eq.{doc_id}", "select": "*"},
+        )
+        if res.status_code >= 400 or not res.json():
+            raise KnowledgeUpstreamError("Document not found.")
+        doc = res.json()[0]
+
+        candidates = []
+        if doc.get("storage_path"):
+            candidates.append(doc["storage_path"])
+        if doc.get("checksum") and doc.get("filename"):
+            candidates.append(f"{doc['checksum'][:12]}_{_safe_filename(doc['filename'])}")
+        if doc.get("filename"):
+            candidates.append(doc["filename"])
+
+        for path in candidates:
+            sign_res = await client.post(
+                f"{supabase_url}/storage/v1/object/sign/{bucket}/{path}",
+                headers=headers,
+                json={"expiresIn": 900},
+            )
+            if sign_res.status_code < 400:
+                signed_path = sign_res.json().get("signedURL") or sign_res.json().get("signedUrl") or ""
+                if signed_path:
+                    return signed_path if signed_path.startswith("http") else f"{supabase_url}/storage/v1{signed_path}"
+
+    raise KnowledgeUpstreamError("Could not generate PDF preview link.")
