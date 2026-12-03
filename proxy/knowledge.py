@@ -132,7 +132,7 @@ async def upload_knowledge_pdf(
             },
         )
         if ins_res.status_code >= 400 or not ins_res.json():
-            logger.error("Insert into public.documents failed: status=%s", ins_res.status_code)
+            logger.error("Insert into public.documents failed: status=%s body=%s", ins_res.status_code, ins_res.text)
             raise KnowledgeUpstreamError("Failed to register document.")
         doc = ins_res.json()[0]
         doc_id = str(doc["id"])
