@@ -25,7 +25,7 @@ const uploadStatus = document.getElementById('upload-status');
 function renderKpis() {
   kpiGrid.textContent = '';
   const totalDocs = documentsList.length;
-  const totalChunks = documentsList.reduce((a, d) => a + (d.chunks_count || d.chunks || 0), 0);
+  const totalChunks = documentsList.reduce((a, d) => a + (d.chunks_count ?? d.chunk_count ?? d.chunks ?? 0), 0);
   const indexedCount = documentsList.filter(d => d.status === 'indexed').length;
 
   [
@@ -47,13 +47,13 @@ function renderKpis() {
 function renderDocs() {
   const grid = document.getElementById('doc-grid');
   grid.textContent = '';
-  const maxChunks = Math.max(...documentsList.map(d => d.chunks_count || d.chunks || 0), 1);
+  const maxChunks = Math.max(...documentsList.map(d => d.chunks_count ?? d.chunk_count ?? d.chunks ?? 0), 1);
 
   const list = documentsList
     .filter(d => visFilter === 'all' || (d.visibility || 'shared') === visFilter)
     .filter(d => !searchText || d.filename.toLowerCase().includes(searchText.toLowerCase()))
     .sort((a, b) => sortBy === 'chunks'
-      ? (b.chunks_count || b.chunks || 0) - (a.chunks_count || a.chunks || 0)
+      ? (b.chunks_count ?? b.chunk_count ?? b.chunks ?? 0) - (a.chunks_count ?? a.chunk_count ?? a.chunks ?? 0)
       : a.filename.localeCompare(b.filename));
 
   if (!list.length) {
@@ -65,7 +65,7 @@ function renderDocs() {
   }
 
   list.forEach(doc => {
-    const chunksVal = doc.chunks_count ?? doc.chunks ?? 0;
+    const chunksVal = doc.chunks_count ?? doc.chunk_count ?? doc.chunks ?? 0;
     const visVal = doc.visibility || 'shared';
     const card = document.createElement('div');
     card.className = 'card card-lift doc-card';
