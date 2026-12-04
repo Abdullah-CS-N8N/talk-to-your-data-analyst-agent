@@ -204,7 +204,7 @@
         "genericAuthType": "httpBearerAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{\n  {\n    model: \"openai/gpt-oss-120b\",\n    temperature: 0,\n    response_format: { type: \"json_object\" },\n    messages: [\n      { role: \"system\", content: $json.system_prompt },\n      { role: \"user\", content: $json.user_prompt }\n    ]\n  }\n}}",
+        "jsonBody": "={{\n  {\n    model: \"openai/gpt-oss-120b\",\n    temperature: 0,\n    response_format: { type: \"json_object\" },\n    messages: [\n      { role: \"system\", content: $('Build P-INSIGHT Prompt').first().json.system_prompt },\n      { role: \"user\", content: $('Build P-INSIGHT Prompt').first().json.user_prompt },\n      { role: \"user\", content: \"Your previous output failed validation (\" + ($json.insight_errors || []).join('; ') + \"). Every key_numbers value must equal a value in, or computed from, the supplied rows; chart keys must be real columns. Return ONLY the corrected JSON object. Previous output: \" + String($json.first_response_text || '').slice(0, 2000) }\n    ]\n  }\n}}",
         "options": {
           "timeout": 30000
         }

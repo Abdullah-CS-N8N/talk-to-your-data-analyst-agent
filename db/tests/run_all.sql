@@ -17,6 +17,7 @@ BEGIN;
 \ir 60_memory.sql
 \ir 70_data_api_roles.sql
 \ir 80_behaviour.sql
+\ir 90_chat_memory.sql
 
 \echo
 \echo '===== RESULTS ====='

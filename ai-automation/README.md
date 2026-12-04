@@ -72,14 +72,17 @@ Then replace the workflow-ID placeholders, bind credentials, and activate WF-8, 
 | NEXORA Ingest Webhook Header Auth | HTTP Header Auth | WF-6 (ingest webhook) |
 | Nexora Readonly | Postgres (SELECT on approved analytics views only) | WF-3 |
 | Nexora Knowledge Read | Postgres (vector retrieval function) | WF-4 |
-| Nexora Ingest | Postgres (documents and chunks only) | WF-1, WF-6 |
-| Nexora Memory | Postgres (chat memory) | WF-1 |
+| Nexora Ingest | Postgres (documents and chunks only) | WF-6 |
+| Nexora Memory | Postgres (`public.chat_memory`, migration 010: SELECT + INSERT) | WF-1 (`Load Chat Memory`, `Save Chat Memory`) |
 | Nexora Audit | Postgres (INSERT only on the audit log) | WF-1, WF-6, WF-7, WF-8 |
 | NEXORA Escalation Gmail | Gmail OAuth2 | WF-1 |
 
-Also set the same embedding model and dimension (`gemini-embedding-001`, 768) in WF-4 and WF-6, and make sure the database objects referenced by the SQL nodes (analytics views, vector search function, sweep and alert functions) exist before activating.
+Run database migrations 001–010 before activating WF-1 (migration 010 creates `public.chat_memory`). Also set the same embedding model and dimension (`gemini-embedding-001`, 768) in WF-4 and WF-6, and make sure the database objects referenced by the SQL nodes (analytics views, vector search function, sweep and alert functions) exist before activating.
 
 ## Notes
+
+- WF-1 memory: `Load Chat Memory` reads the last 6 messages of the session; if it fails, WF-1 continues with an empty history (its error output is connected to `P-CLASSIFY Prompt`). The history is passed to the classifier and, as `chat_history`, to WF-2.
+- Offline check of the retry and memory paths: `node eval/workflow_retry_tests.mjs ai-automation/workflows`.
 
 - All workflows are exported with `active: false`.
 - Workflow timezone is `Africa/Cairo` where schedules are used.

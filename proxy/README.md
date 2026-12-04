@@ -18,6 +18,8 @@ Thin FastAPI proxy between the static `frontend/` and n8n / Supabase.
 | `NEXORA_N8N_WEBHOOK_SECRET` | `proxy/.env` | Secret | Shared secret for `x-nexora-webhook-secret` |
 | `N8N_TIMEOUT_SECONDS` | `proxy/.env` | Config | Optional, defaults to `60` |
 | `REPORTS_BUCKET` | `proxy/.env` | Config | **Required** in non-mock mode (no default) |
+| `DOCUMENTS_BUCKET` | `proxy/.env` | Config | Private bucket for knowledge PDFs (needed for upload/view/delete) |
+| `N8N_WF6_WEBHOOK_URL` | `proxy/.env` | Secret | n8n WF-6 ingestion webhook URL (called after a PDF upload) |
 
 ## Setup (Python 3.11+)
 
@@ -58,8 +60,10 @@ cd proxy
 python -m pytest -v
 ```
 
-## Known Blocked Items
+## Test results
 
-* **P1:** `SUPABASE_URL`, `SUPABASE_ANON_KEY`, JWT verification method, User A & B accounts, `chat_sessions` PK confirmation, and `REPORTS_BUCKET` name.
-* **P3:** `N8N_CHAT_WEBHOOK_URL` and `NEXORA_N8N_WEBHOOK_SECRET`.
-* **P4:** WF-7 integration test against `POST /api/internal/reports`.
+`python -m pytest -q` → **76 passed** (2026-12-04, Python 3.13), including document ownership (`test_knowledge_ownership.py`), monitoring (`test_monitoring.py`) and CORS (`test_cors_production.py`). The tests use `httpx.MockTransport` and HS256 test tokens; no network is needed.
+
+## Endpoints
+
+See the root `README.md` and `docs/03_Technical_Documentation.md` for the full list (chat, internal reports, reports, knowledge, monitoring, health).

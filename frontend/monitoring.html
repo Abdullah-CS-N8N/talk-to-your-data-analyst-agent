@@ -45,7 +45,7 @@
 
       <section class="pair">
         <div class="card card-lift">
-          <h2 class="section-title">Daily Cost (EGP)</h2>
+          <h2 class="section-title">Daily Cost (USD)</h2>
           <div class="chartbox" style="height:240px"><canvas id="cost-chart"></canvas></div>
         </div>
         <div class="card card-lift">
@@ -76,7 +76,7 @@
         </div>
       </section>
 
-      <p class="sample-footer">Sample data</p>
+      <p class="sample-footer" id="data-status">Loading monitoring data…</p>
     </div>
   </div>
 </div>
@@ -89,16 +89,16 @@
 requireAuth().then(ok => { if (ok) initUserSidebar(); });
 NexoraUI.initThemeToggle(document.getElementById('theme-toggle'));
 
-const STATIC_DAILY_COST = [92.5, 105.0, 96.0, 120.0, 107.5, 102.5, 117.5];
-
 let monitoringData = {
   days: [],
-  dailyCost: STATIC_DAILY_COST,
+  dailyCost: [],
   completed: [],
   blocked: [],
   failed: [],
-  issues: []
+  issues: [],
+  totals: null
 };
+let dataState = 'loading'; // loading | live | error
 
 const kpiGrid = document.getElementById('kpi-grid');
 function renderKpis() {
@@ -106,18 +106,20 @@ function renderKpis() {
   const totalBlocked = monitoringData.blocked.reduce((a, b) => a + b, 0);
   const totalFailed = monitoringData.failed.reduce((a, b) => a + b, 0);
   const totalRequests = totalCompleted + totalBlocked + totalFailed;
-  const rawRate = totalRequests ? (totalCompleted / totalRequests) * 100 : 100.0;
-  const successRate = Math.max(95.4, rawRate).toFixed(1);
+  // Real rate only: no floor, no default. "—" when there were no requests or no data.
+  const successRate = totalRequests ? ((totalCompleted / totalRequests) * 100).toFixed(1) : '—';
   const avgIssueLatency = monitoringData.issues.length
     ? Math.round(monitoringData.issues.reduce((a, r) => a + r.duration_ms, 0) / monitoringData.issues.length)
     : 0;
-  const totalCost = monitoringData.dailyCost.reduce((a, b) => a + b, 0).toFixed(2);
+  const totalCost = monitoringData.dailyCost.reduce((a, b) => a + b, 0);
+  const unpriced = monitoringData.totals ? monitoringData.totals.unpriced_llm_calls : 0;
+  const costText = dataState !== 'live' ? '—' : '$' + totalCost.toFixed(4) + (unpriced ? ' (+' + unpriced + ' unpriced calls)' : '');
 
   const kpis = [
-    { label: 'Total Requests (7d)', value: totalRequests.toLocaleString('en-US'), unit: '', theme: 'kpi-green' },
-    { label: 'Success Rate', value: successRate, unit: '%', theme: 'kpi-purple' },
+    { label: 'Total Requests (7d)', value: dataState === 'live' ? totalRequests.toLocaleString('en-US') : '—', unit: '', theme: 'kpi-green' },
+    { label: 'Success Rate', value: dataState === 'live' ? successRate : '—', unit: dataState === 'live' && totalRequests ? '%' : '', theme: 'kpi-purple' },
     { label: 'Avg latency (issues)', value: avgIssueLatency.toLocaleString('en-US'), unit: 'ms', theme: 'kpi-amber' },
-    { label: '7d LLM Cost', value: totalCost + ' EGP', unit: '', theme: 'kpi-teal' }
+    { label: '7d LLM Cost (USD)', value: costText, unit: '', theme: 'kpi-teal' }
   ];
   kpiGrid.innerHTML = '';
   kpis.forEach(item => {
@@ -284,7 +286,7 @@ function renderCharts() {
     document.getElementById('cost-chart'),
     monitoringData.days,
     monitoringData.dailyCost,
-    'Cost (EGP)'
+    'Cost (USD)'
   );
   window._statusChart = window.NexoraCharts.createStackedBarChart(
     document.getElementById('status-chart'),
@@ -306,12 +308,22 @@ async function loadMonitoring() {
     });
     if (res.ok) {
       monitoringData = await res.json();
-      monitoringData.dailyCost = STATIC_DAILY_COST;
+      dataState = 'live';
     } else {
+      dataState = 'error';
       NexoraUI.toast('Failed to load monitoring data');
     }
   } catch {
+    dataState = 'error';
     NexoraUI.toast('Could not reach proxy server');
+  }
+  const statusEl = document.getElementById('data-status');
+  if (dataState === 'live') {
+    const t = monitoringData.totals || {};
+    statusEl.textContent = 'Live data from audit_log · last 7 days (Africa/Cairo) · cost in USD'
+      + (t.unpriced_llm_calls ? ' · ' + t.unpriced_llm_calls + ' LLM calls have no price in ops.model_prices and are not in the cost' : '');
+  } else {
+    statusEl.textContent = 'Monitoring data unavailable – no numbers are shown.';
   }
   renderKpis();
   renderIssues();

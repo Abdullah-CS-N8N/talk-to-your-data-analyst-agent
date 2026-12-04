@@ -1,4 +1,4 @@
-# NEXORA — Data Dictionary (P1, Database)
+# NEXORA — Data Dictionary (Data Layer)
 
 Contract v1.4.1, sections 6.1–6.4 and Appendix D. Names here are frozen: the prompts (P-SQL) and the tests depend on them. Any change goes into the contract first (Appendix C).
 
@@ -36,7 +36,8 @@ Contract v1.4.1, sections 6.1–6.4 and Appendix D. Names here are frozen: the p
 | `public.documents` | – | – | – | – | SELECT, UPDATE of status columns | – | – |
 | `public.document_chunks` | – | – | – | via function | via function | – | – |
 | `public.chat_sessions` | – | – | – | – | – | – | – |
-| `public.n8n_chat_histories` | – | – | – | – | – | SELECT, INSERT | – |
+| `public.chat_memory` | – | – | – | – | – | SELECT, INSERT | – |
+| `public.n8n_chat_histories` (legacy) | – | – | – | – | – | SELECT, INSERT | – |
 | `ops.model_prices` | – | via trigger | – | – | – | – | – |
 | `match_document_chunks()` | – | – | – | EXECUTE | – | – | – |
 | `replace_document_chunks()` | – | – | – | – | EXECUTE | – | – |
@@ -119,7 +120,7 @@ PDFs uploaded for RAG (contract 5, A.3).
 | `file_size` | bigint | Bytes, 1 .. 15,728,640 (15 MB) |
 | `checksum` | text | SHA-256 in lowercase hex. Same user + same checksum + indexed → reuse the document |
 | `status` | text | `pending_upload` / `uploaded` / `processing` / `indexed` / `failed` |
-| `visibility` | text | `private` (owner only) / `shared` (everyone, and Slack) |
+| `visibility` | text | `private` (owner only) / `shared` (every signed-in user) |
 | `uploaded_by` | uuid | Supabase Auth user id of the owner |
 | `uploaded_at` | timestamptz | Upload time |
 | `indexed_at` | timestamptz | When indexing finished |
@@ -150,8 +151,8 @@ Created by the Proxy for ownership checks (contract 4.6).
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `session_id` | uuid, PK | Conversation id |
-| `owner_id` | uuid | Supabase user id. NULL allowed only when `channel = 'slack'` |
-| `channel` | text | `web` / `slack` |
+| `owner_id` | uuid | Supabase user id. NULL allowed only when `channel = 'slack'` (value reserved by the contract for a second chat channel that is out of scope; nothing writes it today) |
+| `channel` | text | `web` (`slack` reserved, out of scope) |
 | `created_at` | timestamptz | When the session started |
 
 ### public.audit_log
@@ -164,9 +165,9 @@ Audit trail and cost (contract 6.2). Written with `nexora_audit` (INSERT only, n
 | `created_at` | timestamptz | Insert time |
 | `request_id` | uuid | Chat request id |
 | `session_id` | uuid | Conversation id |
-| `channel` | text | `web` / `slack` / `system` |
+| `channel` | text | `web` / `system` (`slack` reserved, out of scope) |
 | `event_type` | text | `chat_request` / `sql_guard` / `sql_exec` / `llm_call` / `blocked` / `escalated` / `digest` / `workflow_error` / `ingest` |
-| `actor` | text | `user_id`, `slack:Uxxxx` or `system` |
+| `actor` | text | `user_id` or `system` (`slack:Uxxxx` reserved, out of scope) |
 | `status` | text | For `chat_request`: `completed` / `blocked` / `failed` |
 | `error_code` | text | One of the chat or document error codes (A.1, A.3) |
 | `question` | text | ≤ 1000 chars, masked, set to NULL after 30 days |
@@ -182,9 +183,22 @@ Audit trail and cost (contract 6.2). Written with `nexora_audit` (INSERT only, n
 
 **Convention the ops views rely on:** WF-1 writes exactly one `chat_request` row per request, when it ends, with the final `status` and `duration_ms`. Each LLM call is its own `llm_call` row with `model` and tokens.
 
-### public.n8n_chat_histories
+### public.chat_memory
 
-Chat memory for WF-1 (D6). Same shape as the n8n "Postgres Chat Memory" node, plus `created_at`.
+WF-1 conversation memory (migration 010). Written and read with `nexora_memory` (SELECT + INSERT only). Rows older than 30 days are deleted by `ops.apply_retention()`.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | bigint, identity, PK | Row id |
+| `session_id` | uuid | Conversation id (same as `chat_sessions.session_id`) |
+| `role` | text | `user` / `assistant` |
+| `content` | text | The question, or the answer text |
+| `sql_used` | text | SQL shown with the answer (assistant rows), else NULL |
+| `created_at` | timestamptz | Insert time; `Load Chat Memory` reads the 6 newest per session |
+
+### public.n8n_chat_histories (legacy)
+
+Legacy chat memory table from contract D6 (same shape as the n8n "Postgres Chat Memory" node, plus `created_at`). Kept for compatibility; no workflow in this repository uses it – WF-1 uses `public.chat_memory`.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -268,7 +282,7 @@ The last 20 `chat_request` rows with status `blocked` or `failed`: `created_at`,
 | `ops.should_escalate(p_session_id uuid, p_workflow_name text)` | `should_escalate, reason` | WF-1, WF-8 | Rule 1: same workflow failed 3 times in 10 min. Rule 2: the last 3 `chat_request` rows of the session are all `UNSAFE_REQUEST` / `SQL_GUARD_REJECTED`. Rule 3 (user asks for a human) is decided in WF-1 |
 | `ops.check_alerts(p_limit_usd numeric)` | `alert_code, current_value, threshold` (only alerts that fired) | WF-8 / schedule | `FAILED_RATE_ABOVE_20_PCT_1H`, `DAILY_COST_ABOVE_LIMIT` |
 | `ops.mask_pii(text)` | text | trigger | Replaces e-mails with `[EMAIL]`, Egyptian mobiles and `+`/`00` international numbers with `[PHONE]`. Leaves prices and years alone |
-| `ops.apply_retention()` | counts | pg_cron, daily 01:00 UTC | Clears `audit_log.question` older than 30 days; deletes chat memory older than 30 days |
+| `ops.apply_retention()` | counts | pg_cron, daily 01:00 UTC | Clears `audit_log.question` older than 30 days; deletes `chat_memory` and `n8n_chat_histories` rows older than 30 days |
 
 ## Seed summary (`db/seed.sql`)
 

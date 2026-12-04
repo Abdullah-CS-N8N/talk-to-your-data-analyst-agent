@@ -10,7 +10,16 @@ import httpx
 
 logger = logging.getLogger("nexora.knowledge")
 
-MAX_PDF_BYTES = 20 * 1024 * 1024  # 20 MB
+# Must match public.documents.file_size CHECK (<= 15,728,640 bytes) in db/migrations/003_app_tables.sql.
+MAX_PDF_BYTES = 15 * 1024 * 1024  # 15 MB
+
+ALLOWED_VISIBILITY = ("private", "shared")
+DEFAULT_VISIBILITY = "private"  # same default as public.documents.visibility
+
+# Columns returned to the browser. uploaded_by is used only to compute owned_by_me and is never returned.
+_LIST_COLUMNS = "id,filename,visibility,status,chunk_count,uploaded_by,uploaded_at,indexed_at,error_code"
+
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
 class KnowledgeValidationError(Exception):
@@ -37,18 +46,53 @@ class KnowledgeNotFoundError(Exception):
         self.message = message
 
 
+def _is_uuid(value: Optional[str]) -> bool:
+    return isinstance(value, str) and bool(_UUID_RE.match(value))
+
+
+def can_read(doc: dict[str, Any], user_id: str) -> bool:
+    """Shared documents are readable by every signed-in user; private ones only by their owner.
+
+    A record with missing or invalid ownership metadata is treated as not owned by anyone,
+    so it is readable only if it is explicitly shared.
+    """
+    if doc.get("visibility") == "shared":
+        return True
+    owner = doc.get("uploaded_by")
+    return bool(owner) and _is_uuid(user_id) and str(owner) == user_id
+
+
+def can_delete(doc: dict[str, Any], user_id: str) -> bool:
+    """Only the owner may delete a document, shared or private."""
+    owner = doc.get("uploaded_by")
+    return bool(owner) and _is_uuid(user_id) and str(owner) == user_id
+
+
 def _safe_filename(name: str) -> str:
     base = os.path.basename(name or "document.pdf")
     return re.sub(r"[^A-Za-z0-9._-]", "_", base)
 
 
 async def list_documents(
+    user_id: str,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> list[dict[str, Any]]:
+    """Documents the user may see: shared ones plus the user's own private ones.
+
+    The filter is built here from the verified JWT subject only; nothing from the request
+    is added to it. The proxy uses the service role (RLS is bypassed), so this filter IS
+    the authorization check.
+    """
     supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not supabase_url or not service_role_key:
         raise KnowledgeUpstreamError("Supabase configuration missing.")
+
+    if _is_uuid(user_id):
+        visibility_filter = f"(visibility.eq.shared,uploaded_by.eq.{user_id})"
+    else:
+        # Not a Supabase user id: never build a filter from it; show shared documents only.
+        visibility_filter = "(visibility.eq.shared)"
 
     headers = {
         "apikey": service_role_key,
@@ -58,33 +102,59 @@ async def list_documents(
         res = await client.get(
             f"{supabase_url}/rest/v1/documents",
             headers=headers,
-            params={"select": "*"},
+            params={"select": _LIST_COLUMNS, "or": visibility_filter, "order": "uploaded_at.desc"},
         )
         if res.status_code >= 400:
             logger.error("Failed to list public.documents: status=%s", res.status_code)
             raise KnowledgeUpstreamError("Failed to load documents.")
-        docs = res.json() if isinstance(res.json(), list) else []
+        rows = res.json() if isinstance(res.json(), list) else []
+        # Defence in depth: apply the same rule in code in case the filter was not applied upstream.
+        docs = [d for d in rows if isinstance(d, dict) and can_read(d, user_id)]
 
         chunk_counts: dict[str, int] = {}
-        try:
-            chunks_res = await client.get(
-                f"{supabase_url}/rest/v1/document_chunks",
-                headers=headers,
-                params={"select": "document_id"},
-            )
-            if chunks_res.status_code < 400 and isinstance(chunks_res.json(), list):
-                for row in chunks_res.json():
-                    did = str(row.get("document_id") or "")
-                    if did:
-                        chunk_counts[did] = chunk_counts.get(did, 0) + 1
-        except Exception:
-            pass
+        ids = [str(d.get("id")) for d in docs if _is_uuid(str(d.get("id") or ""))]
+        if ids:
+            try:
+                chunks_res = await client.get(
+                    f"{supabase_url}/rest/v1/document_chunks",
+                    headers=headers,
+                    params={"select": "document_id", "document_id": f"in.({','.join(ids)})"},
+                )
+                if chunks_res.status_code < 400 and isinstance(chunks_res.json(), list):
+                    for row in chunks_res.json():
+                        did = str(row.get("document_id") or "")
+                        if did:
+                            chunk_counts[did] = chunk_counts.get(did, 0) + 1
+            except Exception:
+                pass
 
+    result = []
     for doc in docs:
         did = str(doc.get("id") or "")
+        item = {k: v for k, v in doc.items() if k != "uploaded_by"}
+        item["owned_by_me"] = can_delete(doc, user_id)
         if did in chunk_counts:
-            doc["chunks_count"] = chunk_counts[did]
-    return docs
+            item["chunks_count"] = chunk_counts[did]
+        result.append(item)
+    return result
+
+
+async def _get_document(
+    client: httpx.AsyncClient, supabase_url: str, headers: dict[str, str], doc_id: str
+) -> Optional[dict[str, Any]]:
+    """Load one document record by id (a trusted DB record). None if absent or the id is not a UUID."""
+    if not _is_uuid(doc_id):
+        return None
+    res = await client.get(
+        f"{supabase_url}/rest/v1/documents",
+        headers=headers,
+        params={"id": f"eq.{doc_id}", "select": "id,filename,bucket,storage_path,checksum,visibility,uploaded_by"},
+    )
+    if res.status_code >= 400:
+        logger.error("Document lookup failed: status=%s", res.status_code)
+        raise KnowledgeUpstreamError("Failed to look up document.")
+    rows = res.json() if isinstance(res.json(), list) else []
+    return rows[0] if rows else None
 
 
 async def upload_knowledge_pdf(
@@ -92,13 +162,20 @@ async def upload_knowledge_pdf(
     content_type: Optional[str],
     data: bytes,
     user_id: str,
+    visibility: Optional[str] = None,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> dict[str, Any]:
     safe_name = _safe_filename(filename)
+    vis = (visibility or DEFAULT_VISIBILITY).strip().lower()
+    if vis not in ALLOWED_VISIBILITY:
+        raise KnowledgeValidationError("visibility must be 'private' or 'shared'.")
+    if not _is_uuid(user_id):
+        # documents.uploaded_by is a NOT NULL uuid: refuse instead of inventing an owner.
+        raise KnowledgeValidationError("Uploads need a signed-in Supabase user.")
     if not safe_name.lower().endswith(".pdf") or (content_type and content_type != "application/pdf"):
         raise KnowledgeValidationError("Only PDF files (application/pdf) are allowed.")
     if not data or len(data) > MAX_PDF_BYTES:
-        raise KnowledgeValidationError("PDF file must be between 1 byte and 20 MB.")
+        raise KnowledgeValidationError("PDF file must be between 1 byte and 15 MB.")
 
     checksum = hashlib.sha256(data).hexdigest()
 
@@ -119,11 +196,18 @@ async def upload_knowledge_pdf(
     }
 
     async with httpx.AsyncClient(transport=transport, timeout=20.0) as client:
-        # 1. Check duplicate indexed checksum
+        # 1. Same user + same checksum + indexed -> duplicate (contract 5.4; unique index
+        #    documents_owner_checksum_indexed_uq). Other users' files are not checked, so an
+        #    upload never reveals that someone else holds the same file.
         dup_res = await client.get(
             f"{supabase_url}/rest/v1/documents",
             headers=rest_headers,
-            params={"checksum": f"eq.{checksum}", "status": "eq.indexed", "select": "id"},
+            params={
+                "checksum": f"eq.{checksum}",
+                "status": "eq.indexed",
+                "uploaded_by": f"eq.{user_id}",
+                "select": "id",
+            },
         )
         if dup_res.status_code >= 400:
             raise KnowledgeUpstreamError("Failed to check existing documents.")
@@ -143,8 +227,7 @@ async def upload_knowledge_pdf(
             content=data,
         )
         if up_res.status_code >= 400:
-            logger.error("Storage upload failed: status=%s body=%s", up_res.status_code, up_res.text)
-            print(f"UPLOAD_ERROR: storage_upload status={up_res.status_code} body={up_res.text}", flush=True)
+            logger.error("Storage upload failed: status=%s", up_res.status_code)
             raise KnowledgeUpstreamError("Failed to upload PDF to storage.")
 
         # 3. Insert row into public.documents
@@ -156,10 +239,9 @@ async def upload_knowledge_pdf(
             "file_size": len(data),
             "checksum": checksum,
             "status": "uploaded",
-            "visibility": "shared",
+            "visibility": vis,
+            "uploaded_by": user_id,
         }
-        if user_id:
-            insert_payload["uploaded_by"] = user_id
 
         ins_res = await client.post(
             f"{supabase_url}/rest/v1/documents",
@@ -167,9 +249,8 @@ async def upload_knowledge_pdf(
             json=insert_payload,
         )
         if ins_res.status_code >= 400 or not ins_res.json():
-            logger.error("Insert into public.documents failed: status=%s body=%s", ins_res.status_code, ins_res.text)
-            print(f"UPLOAD_ERROR: documents_insert status={ins_res.status_code} body={ins_res.text}", flush=True)
-            raise KnowledgeUpstreamError(f"Failed to register document: {ins_res.text}")
+            logger.error("Insert into public.documents failed: status=%s", ins_res.status_code)
+            raise KnowledgeUpstreamError("Failed to register document.")
         doc = ins_res.json()[0]
         doc_id = str(doc["id"])
 
@@ -180,9 +261,8 @@ async def upload_knowledge_pdf(
             json={"expiresIn": 900},
         )
         if sign_res.status_code >= 400:
-            logger.error("Signed URL generation failed: status=%s body=%s", sign_res.status_code, sign_res.text)
-            print(f"UPLOAD_ERROR: signed_url status={sign_res.status_code} body={sign_res.text}", flush=True)
-            raise KnowledgeUpstreamError(f"Failed to generate signed URL: {sign_res.text}")
+            logger.error("Signed URL generation failed: status=%s", sign_res.status_code)
+            raise KnowledgeUpstreamError("Failed to prepare the document for indexing.")
         signed_path = sign_res.json().get("signedURL") or sign_res.json().get("signedUrl") or ""
         signed_url = signed_path if signed_path.startswith("http") else f"{supabase_url}/storage/v1{signed_path}"
 
@@ -204,21 +284,27 @@ async def upload_knowledge_pdf(
             },
         )
         if wf_res.status_code >= 400:
-            logger.error("WF-6 webhook failed: status=%s body=%s", wf_res.status_code, wf_res.text)
-            print(f"UPLOAD_ERROR: wf6_webhook status={wf_res.status_code} body={wf_res.text}", flush=True)
-            raise KnowledgeUpstreamError(f"Failed to trigger document indexing: {wf_res.text}")
+            logger.error("WF-6 webhook failed: status=%s", wf_res.status_code)
+            raise KnowledgeUpstreamError("Failed to trigger document indexing.")
 
     return doc
 
 
 async def get_document_signed_url(
     doc_id: str,
+    user_id: str,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> str:
+    """Short-lived signed URL for a document the user may read.
+
+    The storage path comes from the trusted documents record, never from the request.
+    A document that does not exist and one the user may not read raise the same
+    KnowledgeNotFoundError, so another user's private document cannot be detected.
+    """
     supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    bucket = os.getenv("DOCUMENTS_BUCKET", "").strip()
-    if not supabase_url or not service_role_key or not bucket:
+    default_bucket = os.getenv("DOCUMENTS_BUCKET", "").strip()
+    if not supabase_url or not service_role_key or not default_bucket:
         raise KnowledgeUpstreamError("Knowledge storage configuration is incomplete.")
 
     headers = {
@@ -227,15 +313,11 @@ async def get_document_signed_url(
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(transport=transport, timeout=15.0) as client:
-        res = await client.get(
-            f"{supabase_url}/rest/v1/documents",
-            headers=headers,
-            params={"id": f"eq.{doc_id}", "select": "*"},
-        )
-        if res.status_code >= 400 or not res.json():
-            raise KnowledgeUpstreamError("Document not found.")
-        doc = res.json()[0]
+        doc = await _get_document(client, supabase_url, headers, doc_id)
+        if doc is None or not can_read(doc, user_id):
+            raise KnowledgeNotFoundError("Document not found.")
 
+        bucket = (doc.get("bucket") or default_bucket).strip()
         candidates = []
         if doc.get("storage_path"):
             candidates.append(doc["storage_path"])
@@ -260,9 +342,14 @@ async def get_document_signed_url(
 
 async def delete_document(
     doc_id: str,
+    user_id: str,
     transport: Optional[httpx.AsyncBaseTransport] = None,
 ) -> dict[str, Any]:
-    """Delete a document from Supabase Storage and public.documents."""
+    """Delete a document the user owns from Supabase Storage and public.documents.
+
+    Not found, not owned (including shared documents of other users) and missing
+    ownership metadata all raise the same KnowledgeNotFoundError.
+    """
     supabase_url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     service_role_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     default_bucket = os.getenv("DOCUMENTS_BUCKET", "").strip()
@@ -275,18 +362,10 @@ async def delete_document(
         "Content-Type": "application/json",
     }
     async with httpx.AsyncClient(transport=transport, timeout=20.0) as client:
-        res = await client.get(
-            f"{supabase_url}/rest/v1/documents",
-            headers=headers,
-            params={"id": f"eq.{doc_id}", "select": "id,bucket,storage_path"},
-        )
-        if res.status_code >= 400:
-            raise KnowledgeUpstreamError("Failed to look up document.")
-        rows = res.json()
-        if not rows:
+        doc = await _get_document(client, supabase_url, headers, doc_id)
+        if doc is None or not can_delete(doc, user_id):
             raise KnowledgeNotFoundError("Document not found.")
 
-        doc = rows[0]
         bucket = (doc.get("bucket") or default_bucket).strip()
         storage_path = (doc.get("storage_path") or "").strip()
 
@@ -299,16 +378,18 @@ async def delete_document(
                 },
             )
             if del_storage.status_code >= 400 and del_storage.status_code != 404:
-                logger.error("Storage delete failed: status=%s body=%s", del_storage.status_code, del_storage.text)
+                logger.error("Storage delete failed: status=%s", del_storage.status_code)
                 raise KnowledgeUpstreamError("Failed to delete PDF from storage.")
 
+        # The owner filter is repeated in the DELETE itself, so the row cannot be removed
+        # for another owner even if it changed between the read and the delete.
         del_row = await client.delete(
             f"{supabase_url}/rest/v1/documents",
             headers=headers,
-            params={"id": f"eq.{doc_id}"},
+            params={"id": f"eq.{doc_id}", "uploaded_by": f"eq.{user_id}"},
         )
         if del_row.status_code >= 400:
-            logger.error("Document row delete failed: status=%s body=%s", del_row.status_code, del_row.text)
+            logger.error("Document row delete failed: status=%s", del_row.status_code)
             raise KnowledgeUpstreamError("Failed to delete document record.")
 
     return {"deleted": True, "id": doc_id}

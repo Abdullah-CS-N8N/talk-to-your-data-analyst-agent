@@ -504,7 +504,8 @@
             "schema_summary": "analytics.v_sales(sale_id,sale_date,sale_month,sale_quarter,sale_year,sale_price,commission_amount,status,property_id,agent_id,city,district,property_type,area_sqm); analytics.v_agents(agent_id,agent_code,team,active,completed_deals,total_revenue,total_commission); analytics.v_properties(property_id,property_code,city,district,property_type,area_sqm,listing_price,status). Currency EGP. Revenue = SUM(sale_price) and Commission = SUM(commission_amount) over status='completed' only. Calendar quarters. Dates ISO-8601, half-open periods.",
             "previous_error": "={{$json.previous_error||null}}",
             "retry_attempt": "={{$json.retry_attempt||0}}",
-            "deadline_at": "={{$json.deadline_at||$node['Validate Classifier'].json.deadline_at}}"
+            "deadline_at": "={{$json.deadline_at||$node['Validate Classifier'].json.deadline_at}}",
+            "chat_history": "={{$json.chat_history || $node['Validate Classifier'].json.chat_history || 'None'}}"
           },
           "matchingColumns": [],
           "schema": []
@@ -937,7 +938,7 @@
         "genericAuthType": "httpBearerAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{\n  {\n    model: \"openai/gpt-oss-120b\",\n    temperature: 0,\n    response_format: { type: \"json_object\" },\n    messages: [\n      { role: \"system\", content: $json.system_prompt },\n      { role: \"user\", content: $json.user_prompt }\n    ]\n  }\n}}",
+        "jsonBody": "={{\n  {\n    model: \"openai/gpt-oss-120b\",\n    temperature: 0,\n    response_format: { type: \"json_object\" },\n    messages: [\n      { role: \"system\", content: $('P-CLASSIFY Prompt').first().json.system_prompt },\n      { role: \"user\", content: $('P-CLASSIFY Prompt').first().json.user_prompt },\n      { role: \"user\", content: \"Your previous output failed the schema check. Return ONLY one JSON object with exactly the keys intent, wants_human and clarification_question. Previous output: \" + String($json.first_response_text || '').slice(0, 2000) }\n    ]\n  }\n}}",
         "options": {
           "timeout": 30000
         }
@@ -1017,7 +1018,7 @@
       "credentials": {
         "postgres": {
           "id": "REPLACE_WITH_CREDENTIAL_ID",
-          "name": "Nexora Ingest"
+          "name": "Nexora Memory"
         }
       },
       "onError": "continueErrorOutput"
@@ -1557,6 +1558,13 @@
     },
     "Load Chat Memory": {
       "main": [
+        [
+          {
+            "node": "P-CLASSIFY Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "P-CLASSIFY Prompt",

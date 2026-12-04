@@ -8,7 +8,7 @@
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
--- 1. RAG retrieval (WF-4) — owned OR shared; p_user_id NULL = shared only (Slack)
+-- 1. RAG retrieval (WF-4) — owned OR shared; p_user_id NULL = shared only (no signed-in user)
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.match_document_chunks(
     query_embedding extensions.vector,
@@ -117,7 +117,7 @@ COMMENT ON FUNCTION public.replace_document_chunks(uuid, jsonb) IS
 
 -- ---------------------------------------------------------------------
 -- 3. Sweep (contract 5.4): documents stuck in processing > 10 minutes -> failed.
--- Called by an n8n schedule every 5 minutes (D11: owner P1) with nexora_ingest.
+-- Called by an n8n schedule every 5 minutes (contract D11) with nexora_ingest.
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION ops.sweep_stuck_documents()
 RETURNS integer

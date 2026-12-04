@@ -174,7 +174,7 @@ function renderDocs() {
             if (res.ok) {
               NexoraUI.toast('Document deleted');
               if (expandedDoc === doc.filename) expandedDoc = null;
-              await loadDocs();
+              await fetchDocuments();
             } else {
               NexoraUI.toast((body.error && body.error.message) || 'Failed to delete document');
               delBtn.disabled = false;
@@ -187,7 +187,9 @@ function renderDocs() {
           }
         };
 
-        actionsRow.append(openBtn, delBtn);
+        // Only the owner may delete (the proxy enforces this too and returns 404 otherwise).
+        if (doc.owned_by_me) actionsRow.append(openBtn, delBtn);
+        else actionsRow.append(openBtn);
         det.append(actionsRow);
       }
       card.append(det);
@@ -256,6 +258,8 @@ uploadInput.onchange = async () => {
   uploadStatus.textContent = 'Uploading...';
   const fd = new FormData();
   fd.append('file', file);
+  const shareBox = document.getElementById('upload-shared');
+  fd.append('visibility', shareBox && shareBox.checked ? 'shared' : 'private');
   try {
     const res = await fetch(CONFIG.API_BASE_URL + '/api/knowledge/upload', {
       method: 'POST',

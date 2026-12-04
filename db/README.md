@@ -1,4 +1,4 @@
-# NEXORA — Database (P1)
+# NEXORA — Data Layer (Supabase / PostgreSQL)
 
 Supabase Postgres schema, roles, seed data and security tests for NEXORA, built to contract **v1.4.2** (Appendix D and F included).
 
@@ -16,20 +16,21 @@ db/
 │   │                                should_escalate, check_alerts, masking + cost trigger, retention
 │   ├── 007_grants_rls.sql           least-privilege grants + RLS on every table
 │   ├── 008_cron.sql                 daily 30-day retention job
-│   └── 009_fixes_v1_4_2.sql         sweep returns ids; search_path for nexora_knowledge_read
+│   ├── 009_fixes_v1_4_2.sql         sweep returns ids; search_path for nexora_knowledge_read
+│   └── 010_chat_memory.sql          public.chat_memory for WF-1 (SELECT + INSERT for nexora_memory), retention
 ├── seed.sql                         420 sales (2025-01 .. 2026-10) + expected eval answers
-├── tests/run_all.sql                102 role and behaviour tests (rolled back after the run)
+├── tests/run_all.sql                115 role and behaviour tests (rolled back after the run)
 ├── tests/login_settings.sql         login-time settings of nexora_readonly
 ├── data_dictionary.md
 └── security_test_report.md
 ```
 
-All migrations are safe to run again. They were tested end to end on PostgreSQL 16 + pgvector + pg_cron, run as a **non-superuser** (like Supabase's `postgres`): **101 / 102 tests passed before migration 009; 009 adds test BH-15 — re-run `tests/run_all.sql`** (the one gap is explained in `security_test_report.md`).
+All migrations are safe to run again. They were tested end to end on PostgreSQL 16 + pgvector + pg_cron, run as a **non-superuser** (like Supabase's `postgres`): **114 / 115 tests pass** (clean rebuild of migrations 001–010 on 2026-12-04). The one failure is RO-31 (`pg_sleep`), a known gap explained in `security_test_report.md`.
 
 ## 1. Before you run anything (Supabase dashboard)
 
 1. **Extensions** — Database › Extensions: enable `vector` and `pg_cron` (pgcrypto is on by default).
-2. **Storage bucket** — Storage › New bucket: **private**, file size limit **15 MB**, allowed MIME type `application/pdf`. Suggested name: `knowledge` (not fixed in the contract; agree with P2).
+2. **Storage bucket** — Storage › New bucket: **private**, file size limit **15 MB**, allowed MIME type `application/pdf`. Suggested name: `knowledge` (not fixed in the contract; it must match `DOCUMENTS_BUCKET` in `proxy/.env`).
 
 ## 2. Run order (on a new project)
 
@@ -91,14 +92,15 @@ CREATE INDEX document_chunks_embedding_hnsw_idx ON public.document_chunks
 
 pgvector indexes stop at 2000 dimensions. If the model outputs more, ask it for a smaller output size (contract 5.5). Then update `003_app_tables.sql` so new projects match.
 
-## 5. Things the other team members must know (day-1 checks)
+## 5. Integration notes for the workflows and the proxy
 
-| # | For | What |
+| # | Component | What |
 | --- | --- | --- |
-| 1 | P3 (WF-1) | Write **one** `chat_request` row per request when it ends, with the final `status` and `duration_ms`. The Monitoring views and `should_escalate` count these rows. Each LLM call is its own `llm_call` row with `model`, `tokens_in`, `tokens_out` (leave `usd_cost` empty: the trigger fills it). |
-| 2 | P3 / P4 (n8n) | `nexora_audit` cannot SELECT, so **no `RETURNING`**. The n8n Postgres "Insert" operation may add one: use "Execute Query" with a plain `INSERT` and an id generated in n8n. Test on day 1 (contract 6.2). |
-| 3 | P3 (WF-1 memory) | `nexora_memory` cannot CREATE tables. The table already exists; check on day 1 that the n8n Postgres Chat Memory node does not fail trying to create it. |
-| 4 | P1 (WF-1S) | `audit_log.session_id` and `chat_sessions.session_id` are `uuid`. Turn team + user + thread_ts into a uuid (e.g. uuid v5) for Slack. |
-| 5 | P3 (P-SQL prompt) | Column meanings: `sale_month` = first day of the month (date), `sale_quarter` = 1–4, `sale_year` = integer. Revenue always needs `status = 'completed'` on `v_sales`. `v_agents` totals are already completed-only. |
-| 6 | P4 (eval) | Expected answers come from queries E1–E7 at the end of `seed.sql`. The seed is deterministic, so the numbers do not change between runs. |
-| 7 | Everyone | `pg_sleep` cannot be revoked on Supabase (not the owner). The 8 s timeout and the SQL Guard cover it. Mention it in the Security & Ethics Review. |
+| 1 | AI Automation (WF-1) | Write **one** `chat_request` row per request when it ends, with the final `status` and `duration_ms`. The Monitoring views and `should_escalate` count these rows. Each LLM call is its own `llm_call` row with `model`, `tokens_in`, `tokens_out` (leave `usd_cost` empty: the trigger fills it). |
+| 2 | AI Automation (all n8n audit writes) | `nexora_audit` cannot SELECT, so **no `RETURNING`**. The n8n Postgres "Insert" operation may add one: use "Execute Query" with a plain `INSERT` and an id generated in n8n. Test on day 1 (contract 6.2). |
+| 3 | AI Automation (WF-1 memory) | `nexora_memory` cannot CREATE tables. The table already exists; check on day 1 that the n8n Postgres Chat Memory node does not fail trying to create it. |
+| 4 | Out of scope (removed): second chat channel | `audit_log.session_id` and `chat_sessions.session_id` are `uuid`. Turn team + user + thread_ts into a uuid (e.g. uuid v5) for Slack. |
+| 5 | AI Automation (P-SQL prompt) | Column meanings: `sale_month` = first day of the month (date), `sale_quarter` = 1–4, `sale_year` = integer. Revenue always needs `status = 'completed'` on `v_sales`. `v_agents` totals are already completed-only. |
+| 6 | Quality & Operations (eval) | Expected answers come from queries E1–E7 at the end of `seed.sql`. The seed is deterministic, so the numbers do not change between runs. |
+| 7 | All components | `pg_sleep` cannot be revoked on Supabase (not the owner). The 8 s timeout and the SQL Guard cover it. Mention it in the Security & Ethics Review. |
+| 8 | AI Automation (WF-1 memory) | **Open issue:** the exported WF-1 reads and writes `public.chat_memory (session_id, role, content, sql_used, created_at)`, which these migrations do not create (they create `public.n8n_chat_histories`). Add a migration for `chat_memory` with SELECT/INSERT for `nexora_memory`, or change WF-1 to use `n8n_chat_histories`. See `docs/DELIVERABLES_CHECKLIST.md` item 2.9. |

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import os
 from typing import Optional
 
-from fastapi import Depends, FastAPI, File, Header, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -87,10 +87,14 @@ if "http://localhost:5500" in allow_origins and "http://127.0.0.1:5500" not in a
 elif "http://127.0.0.1:5500" in allow_origins and "http://localhost:5500" not in allow_origins:
     allow_origins.append("http://localhost:5500")
 
+# Any localhost port is accepted only for local development, i.e. when ALLOWED_ORIGIN itself is a
+# localhost origin. A deployed proxy with a real ALLOWED_ORIGIN accepts exactly that origin.
+_local_dev = any(o.startswith(("http://localhost", "http://127.0.0.1")) for o in allow_origins)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$" if _local_dev else None,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
@@ -222,9 +226,9 @@ async def get_report_content(filename: str, user_id: str = Depends(get_current_u
 
 @app.get("/api/knowledge/documents")
 async def get_knowledge_documents(user_id: str = Depends(get_current_user)):
-    """List documents from public.documents."""
+    """List the documents this user may see: shared ones and the user's own private ones."""
     try:
-        docs = await list_documents()
+        docs = await list_documents(user_id)
     except KnowledgeUpstreamError as exc:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
     return {"documents": docs}
@@ -233,12 +237,15 @@ async def get_knowledge_documents(user_id: str = Depends(get_current_user)):
 @app.post("/api/knowledge/upload", status_code=201)
 async def upload_knowledge_document(
     file: UploadFile = File(...),
+    visibility: Optional[str] = Form(default=None),
     user_id: str = Depends(get_current_user),
 ):
-    """Upload a PDF to Supabase Storage, register in public.documents, and trigger WF-6."""
+    """Upload a PDF (owner = JWT subject; visibility private by default), register it, and trigger WF-6."""
     data = await file.read()
     try:
-        doc = await upload_knowledge_pdf(file.filename or "document.pdf", file.content_type, data, user_id)
+        doc = await upload_knowledge_pdf(
+            file.filename or "document.pdf", file.content_type, data, user_id, visibility
+        )
     except KnowledgeValidationError as exc:
         return _error_response(400, ErrorCode.VALIDATION_ERROR, exc.message)
     except KnowledgeDuplicateError as exc:
@@ -250,9 +257,11 @@ async def upload_knowledge_document(
 
 @app.get("/api/knowledge/documents/{doc_id}/view")
 async def view_knowledge_document(doc_id: str, user_id: str = Depends(get_current_user)):
-    """Return a short-lived signed URL to view the PDF."""
+    """Return a short-lived signed URL for a document the user may read (404 otherwise)."""
     try:
-        url = await get_document_signed_url(doc_id)
+        url = await get_document_signed_url(doc_id, user_id)
+    except KnowledgeNotFoundError:
+        return _error_response(404, ErrorCode.NOT_FOUND, "Document not found.")
     except KnowledgeUpstreamError as exc:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
     return {"url": url}
@@ -260,11 +269,11 @@ async def view_knowledge_document(doc_id: str, user_id: str = Depends(get_curren
 
 @app.delete("/api/knowledge/documents/{doc_id}")
 async def delete_knowledge_document(doc_id: str, user_id: str = Depends(get_current_user)):
-    """Delete a document from Supabase Storage and public.documents."""
+    """Delete a document the user owns (404 for missing or not owned)."""
     try:
-        result = await delete_document(doc_id)
-    except KnowledgeNotFoundError as exc:
-        return _error_response(404, ErrorCode.VALIDATION_ERROR, exc.message)
+        result = await delete_document(doc_id, user_id)
+    except KnowledgeNotFoundError:
+        return _error_response(404, ErrorCode.NOT_FOUND, "Document not found.")
     except KnowledgeUpstreamError as exc:
         return _error_response(502, ErrorCode.UPSTREAM_ERROR, exc.message)
     return result

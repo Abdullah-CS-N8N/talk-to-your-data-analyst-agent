@@ -1,6 +1,6 @@
-# NEXORA Architecture – P2 (Dashboard & Proxy)
+# NEXORA – Web App & API Proxy Architecture
 
-This document specifies the technical architecture, sequence flows, error handling, environment configurations, and open questions for the **P2 – Dashboard & Proxy** role of the NEXORA system, conforming to NEXORA Integration Requirements & API Contracts v1.4.2 (specifically Appendices A, B, D, and F).
+This document describes the Web App & API Proxy component of NEXORA: architecture, sequence flows, error handling and environment configuration. It follows NEXORA Integration Requirements & API Contracts v1.4.2 (Appendices A, B, D and F, in `docs/reference/`). For the whole system see `docs/01_System_Blueprint.md` and `docs/03_Technical_Documentation.md`.
 
 ---
 
@@ -68,29 +68,35 @@ flowchart TD
 
 ```text
 frontend/
-├── chat.html                  # Main chat interface (sidebar, message history, cards, table, charts)
-├── login.html                 # Login page with email & password form using Supabase Auth
-├── knowledge.html             # Static document status dashboard (hardcoded JSON snapshot)
-├── monitoring.html            # Static operations & KPI metrics dashboard (hardcoded snapshot)
-├── css/
-│   └── style.css              # Unified responsive stylesheet with CSS variables and RTL support
+├── login.html        # Supabase Auth sign-in (email + password, no sign-up)
+├── chat.html         # Chat page (answer, KPI cards, chart/table, SQL, source, period, citations)
+├── knowledge.html    # Knowledge base: list, upload, view and delete PDFs (via the proxy)
+├── monitoring.html   # Monitoring KPIs, charts and last 20 issues (via GET /api/monitoring)
+├── reports.html      # Weekly digest reports (via GET /api/reports, shown in a sandboxed iframe)
+├── css/style.css     # Shared design system (light + dark, RTL support)
 └── js/
-    ├── config.js              # Public runtime configuration (SUPABASE_URL, ANON_KEY, API_BASE_URL)
-    ├── auth.js                # Supabase auth wrapper (signIn, signOut, getSession, getToken, redirect)
-    ├── api.js                 # API caller for /api/analyst/chat (manages headers, errors, mock fallback)
-    └── render.js              # DOM rendering engine (safe textContent, cards, tables, Chart.js, warnings)
+    ├── config.js     # Public browser config only (API_BASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, USE_MOCK)
+    ├── auth.js       # Supabase session, token, 401 redirect
+    ├── api.js        # Chat API client + offline mock mode
+    ├── render.js     # XSS-safe ChatResponse renderer (textContent only)
+    ├── charts.js     # Chart.js helpers
+    ├── knowledge.js  # Knowledge page logic
+    ├── reports.js    # Reports page logic
+    └── ui.js         # Toasts, copy, download, theme toggle
 
 proxy/
-├── main.py                    # FastAPI entrypoint, route handlers (/api/analyst/chat, /api/internal/reports, /api/health), CORS
-├── auth.py                    # JWT verification logic (JWKS / JWT secret, sub claim extraction)
-├── models.py                  # Pydantic v2 data models for Appendix A (ChatRequest, InternalChatRequest, ChatResponse, Reports)
-├── ratelimit.py               # In-memory sliding window / token bucket rate limiter (20 req/min per user_id)
-├── n8n_client.py              # HTTP client (httpx) calling n8n WF-1 with 60s timeout, error envelope mapping
-├── reports.py                 # Handler for saving digest HTML to Supabase private storage bucket
-├── mock.py                    # Appendix B.1 mock generator echoing request_id and session_id
-├── requirements.txt           # Minimal Python dependencies (fastapi, uvicorn, pydantic, httpx, PyJWT, supabase)
-├── .env.example               # Template for environment variables (no secret values)
-└── README.md                  # Development instructions, test execution guide, and deployment notes
+├── main.py           # FastAPI app, CORS, all routes, startup env check
+├── auth.py           # JWT verification (HS256 secret or JWKS)
+├── sessions.py       # chat_sessions ownership check (insert-ignore, then compare owner)
+├── models.py         # Pydantic v2 contract models (ChatRequest / ChatResponse, version "1.3")
+├── n8n_client.py     # WF-1 client, 60 s timeout, 502/504 mapping, response validation
+├── ratelimit.py      # In-memory sliding window, 20 requests/minute per user
+├── reports.py        # Internal digest upload + list/read for the Reports page
+├── knowledge.py      # PDF upload to Storage, documents row, WF-6 trigger, list/view/delete
+├── monitoring.py     # 7-day metrics from audit_log for the Monitoring page
+├── mock.py           # Appendix B.1 mock response
+├── scripts/make_dev_token.py
+└── tests/            # pytest suite (76 tests)
 ```
 
 ---
@@ -257,14 +263,10 @@ sequenceDiagram
 
 ---
 
-## 8. Open Questions & Ambiguities in Contracts
+## 8. Design Decisions
 
-1. **Exact Storage Bucket Name (`REPORTS_BUCKET`)**:
-   - The exact private bucket name is still unconfirmed by P1. `REPORTS_BUCKET` has no default value and is required; the proxy must fail at startup with a clear error message if it is not set.
-2. **Supabase JWT Verification Method**:
-   - Supabase projects can sign JWTs using either HMAC-SHA256 (with legacy JWT Secret) or RS256/ES256 (via JWKS endpoint `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`).
-   - *Resolution*: FastAPI `auth.py` will support both `SUPABASE_JWKS_URL` and `SUPABASE_JWT_SECRET`. If `SUPABASE_JWKS_URL` is configured, it fetches public keys; if `SUPABASE_JWT_SECRET` is configured, it verifies via HMAC.
-3. **Local Development Hosting & Tunneling**:
-   - When running locally, frontend (e.g., Live Server on port 5500), FastAPI (port 8000), and n8n (cloud or local) need to communicate. If n8n WF-7 runs in cloud while FastAPI runs on localhost, a tunnel (e.g. ngrok/localtunnel) or deployed FastAPI instance is required for `/api/internal/reports`.
-4. **`chat_sessions` Schema & Auth Sign-Up**:
-   - P1 must confirm that `session_id` is the `PRIMARY KEY` of `chat_sessions` (required for `INSERT INTO chat_sessions (session_id, owner_id, channel) VALUES (...) ON CONFLICT (session_id) DO NOTHING`, followed by `SELECT owner_id FROM chat_sessions WHERE session_id = :session_id`), and that public sign-up is disabled in Supabase Auth.
+1. **Reports bucket name (`REPORTS_BUCKET`)** has no default. The proxy refuses to start in real mode if it is missing, so a wrong or empty bucket is found at startup, not at the first Monday digest.
+2. **JWT verification** supports both Supabase methods: HS256 with `SUPABASE_JWT_SECRET`, or RS256/ES256 with `SUPABASE_JWKS_URL`. The secret wins if both are set. `aud` must be `authenticated`; `exp` and `sub` are required.
+3. **Local development** needs a tunnel (or a hosted proxy) if n8n runs in the cloud and the proxy runs on localhost, because WF-7 must reach `POST /api/internal/reports`.
+4. **Session ownership** relies on `chat_sessions.session_id` being the primary key (it is, see `db/migrations/003_app_tables.sql`). Public sign-up must be disabled in Supabase Auth (manual setting, see the README).
+5. **Environment variables added after the first version:** `DOCUMENTS_BUCKET` and `N8N_WF6_WEBHOOK_URL` (knowledge upload). They are listed in `proxy/.env.example` but are not checked at startup.

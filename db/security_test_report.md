@@ -1,4 +1,4 @@
-# NEXORA — Security Test Report (P1, Database)
+# NEXORA — Security Test Report (Data Layer)
 
 Contract v1.4.1, section 6.4: every role is tested with its own privileges, never with `service_role` or the SQL editor's admin user. This report must be completed **before the implementation is approved**.
 
@@ -6,8 +6,8 @@ Contract v1.4.1, section 6.4: every role is tested with its own privileges, neve
 | --- | --- |
 | Test suite | `db/tests/run_all.sql` (+ `db/tests/login_settings.sql`) |
 | Local run | PostgreSQL 16 + pgvector 0.6 + pg_cron 1.6, migrations run as a non-superuser (like Supabase `postgres`) |
-| Local result | **101 / 102 PASS** — the only FAIL is RO-31 (`pg_sleep`), explained below |
-| Supabase run | Date: ______  Run by: ______  Result: ___ / 102 |
+| Local result | **114 / 115 PASS** (clean rebuild of migrations 001–010 + seed, 2026-12-04, PostgreSQL 16.15 + pgvector + pg_cron) — the only FAIL is RO-31 (`pg_sleep`), explained below. Earlier runs: 101 / 102 (before 009), 102 / 103 (before 010) |
+| Supabase run | Date: ______  Run by: ______  Result: ___ / 115 |
 
 ## How to run
 
@@ -104,7 +104,7 @@ WF-4 Knowledge Agent. match_document_chunks only.
 | ID | Test | Expected | Local result | Supabase result |
 | --- | --- | --- | --- | --- |
 | KR-01 | User A sees own private + shared docs, never B private or failed docs | true | PASS |  |
-| KR-02 | NULL user (Slack) sees shared docs only | true | PASS |  |
+| KR-02 | NULL user (no signed-in user) sees shared docs only | true | PASS |  |
 | KR-03 | Unknown user sees shared docs only | true | PASS |  |
 | KR-10 | SELECT public.documents | denied | PASS |  |
 | KR-11 | SELECT public.document_chunks | denied | PASS |  |
@@ -183,11 +183,31 @@ Triggers, functions and data rules (run as the migration user).
 | BH-07 | should_escalate: workflow failed 3 times in 10 min -> true | true | PASS |  |
 | BH-08 | check_alerts: daily cost above a $1 limit fires | true | PASS |  |
 | BH-09 | Sweep marks a 11-minute-old processing document as failed / PROCESSING_TIMEOUT | true | PASS |  |
+| BH-15 | Sweep returns the id of the document it failed (migration 009) | true | PASS |  |
 | BH-10 | Retention clears questions older than 30 days but keeps the row | true | PASS |  |
 | BH-11 | Retention deletes chat memory older than 30 days | true | PASS |  |
 | BH-12 | Empty period: February 2026 has no sales in analytics.v_sales | true | PASS |  |
 | BH-13 | v_agents totals count completed sales only | true | PASS |  |
 | BH-14 | No analytics view exposes a PII column | true | PASS |  |
+
+## chat_memory (migration 010, `90_chat_memory.sql`)
+
+The table WF-1 really uses. CM-01 and CM-02 run the exact SQL of the WF-1 nodes `Save Chat Memory` and `Load Chat Memory`.
+
+| ID | Test | Expected | Local result | Supabase result |
+| --- | --- | --- | --- | --- |
+| CM-01 | WF-1 Save Chat Memory INSERT (two rows) as nexora_memory | allowed | PASS |  |
+| CM-02 | WF-1 Load Chat Memory SELECT returns the saved history | true | PASS |  |
+| CM-10 | UPDATE chat_memory | denied | PASS |  |
+| CM-11 | DELETE chat_memory | denied | PASS |  |
+| CM-12 | TRUNCATE chat_memory | denied | PASS |  |
+| CM-13 | Invalid role value (CHECK constraint) | denied | PASS |  |
+| CM-20 | nexora_ingest cannot read chat_memory | denied | PASS |  |
+| CM-21 | nexora_readonly cannot read chat_memory | denied | PASS |  |
+| CM-22 | anon cannot read chat_memory | denied | PASS |  |
+| CM-23 | authenticated cannot read chat_memory | denied | PASS |  |
+| CM-30 | Retention deletes chat_memory rows older than 30 days | true | PASS |  |
+| CM-31 | Retention keeps recent chat_memory rows | true | PASS |  |
 
 ## Login settings (`login_settings.sql`, logged in as `nexora_readonly`)
 
@@ -203,5 +223,5 @@ Triggers, functions and data rules (run as the migration user).
 
 | Role | Name | Date |
 | --- | --- | --- |
-| P1 (ran the tests) |  |  |
-| P4 / reviewer |  |  |
+| Data Layer (ran the tests) |  |  |
+| Quality & Operations (reviewer) |  |  |

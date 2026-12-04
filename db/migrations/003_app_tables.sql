@@ -65,7 +65,7 @@ CREATE INDEX IF NOT EXISTS document_chunks_embedding_hnsw_idx
 
 -- ---------------------------------------------------------------------
 -- chat_sessions (contract 4.6) — created by the Proxy for ownership checks.
--- Slack sessions have no Supabase user, so owner_id may be NULL only for slack.
+-- owner_id may be NULL only for channel = 'slack' (a contract value reserved for a second chat channel that is out of scope).
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.chat_sessions (
     session_id  uuid        PRIMARY KEY,
