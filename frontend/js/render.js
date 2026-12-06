@@ -129,6 +129,58 @@ function renderResponse(r, onRetry) {
   const row = el('div', 'row');
   row.append(el('div', 'av', 'N'));
   const card = el('div', 'card');
+  if (r.status === 'completed' && r.intent === 'data') {
+    const rHead = el('div', 'report-head');
+    const rLeft = el('div', 'report-title-wrap');
+    rLeft.append(
+      el('div', 'report-title', 'NEXORA — Business Intelligence Report'),
+      el('div', 'report-sub', 'Generated from verified SQL results')
+    );
+    rHead.append(rLeft, el('span', 'report-status', 'Completed'));
+    card.append(rHead);
+  }
+  const printBtn = el('button', 'btn-print', 'Export PDF');
+  printBtn.type = 'button';
+  printBtn.onclick = () => {
+    document.querySelectorAll('.print-only-card').forEach(n => n.classList.remove('print-only-card'));
+    card.classList.add('print-only-card');
+    document.body.classList.add('printing-single-card');
+    window.print();
+    setTimeout(() => {
+      card.classList.remove('print-only-card');
+      document.body.classList.remove('printing-single-card');
+    }, 300);
+  };
+  card.append(printBtn);
+
+  // Data Quality Status Badge
+  if (r.status === 'completed') {
+    const dqText = r.intent === 'definition'
+      ? (r.grounded ? 'Data Quality: Grounded' : 'Data Quality: Unverified')
+      : (r.execution && r.execution.truncated ? 'Data Quality: Truncated (1000 rows)' : 'Data Quality: Verified SQL');
+    card.append(el('span', 'dq-badge', dqText));
+  }
+
+  // Smart Follow-up Questions
+  if (r.status === 'completed' && typeof onRetry === 'function') {
+    const followups = r.intent === 'definition'
+      ? ['Summarize key policy rules', 'Are there any exceptions?']
+      : ['Break this down by city', 'Compare with previous quarter'];
+    const fqWrap = el('div', 'followup-wrap');
+    followups.forEach(fq => {
+      const chip = el('button', 'followup-chip', fq);
+      chip.type = 'button';
+      chip.onclick = () => {
+        const inp = document.getElementById('q');
+        if (inp) { inp.value = fq; inp.dispatchEvent(new Event('input')); }
+        const btn = document.getElementById('send');
+        if (btn) btn.click();
+      };
+      fqWrap.append(chip);
+    });
+    card.append(fqWrap);
+  }
+
   row.append(card);
 
   if (r.status !== 'completed') {

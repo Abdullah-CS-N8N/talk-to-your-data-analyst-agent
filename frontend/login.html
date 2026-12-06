@@ -93,7 +93,7 @@ form.addEventListener('submit', async e => {
   e.preventDefault();
   errEl.classList.remove('show');
   if (CONFIG.USE_MOCK) {
-    location.href = 'chat.html';
+    location.href = 'loading.html';
     return;
   }
   const client = getSupabaseClient();
@@ -110,7 +110,7 @@ form.addEventListener('submit', async e => {
     showError(error.message || 'Invalid email or password.');
     return;
   }
-  location.href = 'chat.html';
+  location.href = 'loading.html';
 });
 </script>
 </body>
