@@ -235,8 +235,8 @@ Import in this order (each one's dependencies must exist first):
 
 Then:
 1. Replace `REPLACE_WITH_WF*_WORKFLOW_ID` with the new workflow IDs.
-2. Create the credentials: NEXORA Groq API (Bearer), NEXORA Gemini API (Header Auth), NEXORA Internal Webhook Secret, NEXORA Ingest Webhook Header Auth, Postgres credentials for `nexora_readonly`, `nexora_knowledge_read`, `nexora_ingest`, `nexora_memory`, `nexora_audit`, and NEXORA Escalation Gmail.
-3. Set the shared secret in WF-1 (`REPLACE_WITH_NEXORA_N8N_WEBHOOK_SECRET`) and the escalation email. In WF-7, node `POST /api/internal/reports`, replace `REPLACE_WITH_PROXY_BASE_URL` with the proxy host (the URL becomes `https://<your-proxy-host>/api/internal/reports`; the proxy must be reachable from n8n).
+2. Create the credentials: NEXORA Groq API (Bearer), NEXORA Groq API (Header Auth), NEXORA Gemini API (Header Auth), NEXORA Internal Webhook Secret, NEXORA Ingest Webhook Header Auth, Postgres credentials for `nexora_readonly`, `nexora_knowledge_read`, `nexora_ingest`, `nexora_memory`, `nexora_audit`, and NEXORA Escalation Gmail.
+3. Bind NEXORA Internal Webhook Secret (header `x-nexora-webhook-secret`, same value as the proxy) to the `Chat Webhook` node in WF-1, and set the escalation email. In WF-7, node `POST /api/internal/reports`, replace `REPLACE_WITH_PROXY_BASE_URL` with the proxy host (the URL becomes `https://<your-proxy-host>/api/internal/reports`; the proxy must be reachable from n8n).
 4. Activate WF-8, then the child workflows, then WF-1.
 
 Full details: [`ai-automation/README.md`](ai-automation/README.md).
