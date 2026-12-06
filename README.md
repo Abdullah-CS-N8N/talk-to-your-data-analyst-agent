@@ -396,7 +396,7 @@ Full roadmap and KPIs: [`docs/01_System_Blueprint.md`](docs/01_System_Blueprint.
 
 ## Team
 
-Omar Ayman · Abdalla Mohamed Salem · Abdalla Mohamed Awad · Amen Reda · Ali Ashour · Mennatullah Ibrahim
+Omar Ayman · Abdullah Mohamed Ibrahim · Abdalla Mohamed Awad · Amen Reda · Ali Ashour · Mennatullah Ibrahim
 
 ## 13. License
 
